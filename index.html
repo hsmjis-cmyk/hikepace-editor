@@ -79,7 +79,7 @@ h3{font-size:13px;margin:14px 0 6px;color:var(--muted)}
 details.fold>summary{cursor:pointer;font-size:13px;font-weight:700;color:var(--muted);margin:14px 0 6px;list-style:revert}
 .cathd{margin:12px 0 4px;font-size:12px;font-weight:800;color:var(--muted);letter-spacing:.04em;border-bottom:1px solid var(--line,#ddd)}
 details.tree{margin:2px 0 2px 6px}details.tree>summary{cursor:pointer;padding:5px 2px;list-style:revert}
-.mthd{margin:6px 0 1px}small.chips{display:block;color:#2b6cb0}.tgl{font-size:12px;margin:-2px 0 4px}
+.mthd{margin:6px 0 1px}details.mtf{margin-top:2px}details.mtf>summary.mthd{margin:0;padding:4px 2px}.mcnt{float:right;background:#eef4ef;color:#2f6b3f;border-radius:10px;padding:0 8px;font-size:12px;font-weight:700}small.chips{display:block;color:#2b6cb0}.tgl{font-size:12px;margin:-2px 0 4px}
 .seg button.on{background:var(--accent,#2e6b45);color:#fff}
 .lg{font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:3px}
 .lg span::before{content:"";display:inline-block;width:14px;height:10px;margin-right:6px;vertical-align:-1px;border-radius:2px;background:var(--c)}
@@ -1613,8 +1613,14 @@ function renderRepo(){var p=$("p-repo");p.textContent="";
           if(!P.list.length)d.appendChild(h("p",{cls:"msg",text:"아직 코스가 없어요."}));
           P.list.forEach(function(x){var nm=x.tg.map(function(id){return CAT.targets[id].n;});d.appendChild(cRow(x.c,x.c.name,1,p.id));
             d.appendChild(h("div",{cls:"msg tgl",style:"padding-left:32px",text:"지나는 지점 "+nm.length+" · "+nm.slice(0,5).join(" · ")+(nm.length>5?" 외 "+(nm.length-5):"")}));});}
-        else{function mts(box,list,ind){list.forEach(function(m){var t=m.t;box.appendChild(h("div",{cls:"mthd",style:"padding-left:"+(ind*14)+"px"},[h("b",{text:"⛰ "+(t.seq?t.seq+" ":"")+t.n}),h("small",{cls:"msg",text:"  "+[t.sub,t.h?t.h+"m":"",t.sgg].filter(function(x){return x;}).join(" · ")+(m.pin?" · 정상 안 지남(묶음으로 고정)":"")+(m.cs.length?"":" · 코스 없음")})]));
-            famRows(box,m.cs,ind+1,p.id);});}
+        // v11.1 (2026-11-30 사용자 요청 C안): 산도 접고 펼침 — 처음엔 접힘, 지금 편집 중인 코스의 산·검색어에 걸린 산은 저절로 펼침, 펼친 산은 기억(ce.treeOpen)
+        else{function mts(box,list,ind){list.forEach(function(m){var t=m.t,info=[h("b",{text:"⛰ "+(t.seq?t.seq+" ":"")+t.n}),h("small",{cls:"msg",text:"  "+[t.sub,t.h?t.h+"m":"",t.sgg].filter(function(x){return x;}).join(" · ")+(m.pin?" · 정상 안 지남(묶음으로 고정)":"")+(m.cs.length?"":" · 코스 없음")})];
+            if(!m.cs.length){box.appendChild(h("div",{cls:"mthd",style:"padding-left:"+(ind*14)+"px"},info));return;}
+            var cur=META&&m.cs.some(function(e){return e.id===META.id;}),key="m:"+p.id+":"+m.tid;
+            var md=h("details",{cls:"tree mtf",style:"margin-left:"+(ind*14)+"px"+(cur?";background:#fff7e6;border-radius:6px":"")},[h("summary",{cls:"mthd"},info.concat([h("span",{cls:"mcnt",text:"코스 "+m.cs.length})]))]);
+            md.open=q||cur?true:tOpen[key]!=null?!!tOpen[key]:false;
+            md.addEventListener("toggle",function(){if(q)return;tOpen[key]=md.open;ls("ce.treeOpen",JSON.stringify(tOpen));});
+            famRows(md,m.cs,1,p.id);box.appendChild(md);});}
           if(P.regions)P.regions.forEach(function(r){var rd=fold("r:"+p.id+":"+r.n,[h("b",{text:r.n}),h("small",{cls:"msg",text:"  코스 있는 산 "+r.plan+"/"+r.total})],true,q);mts(rd,r.mts,1);d.appendChild(rd);});
           else mts(d,P.mts,1);}
         b1.appendChild(d);});});
