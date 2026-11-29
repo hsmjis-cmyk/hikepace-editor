@@ -79,7 +79,7 @@ h3{font-size:13px;margin:14px 0 6px;color:var(--muted)}
 details.fold>summary{cursor:pointer;font-size:13px;font-weight:700;color:var(--muted);margin:14px 0 6px;list-style:revert}
 .cathd{margin:12px 0 4px;font-size:12px;font-weight:800;color:var(--muted);letter-spacing:.04em;border-bottom:1px solid var(--line,#ddd)}
 details.tree{margin:2px 0 2px 6px}details.tree>summary{cursor:pointer;padding:5px 2px;list-style:revert}
-.mthd{margin:6px 0 1px}details.mtf{margin-top:2px}details.mtf>summary.mthd{margin:0;padding:4px 2px}.mcnt{float:right;background:#eef4ef;color:#2f6b3f;border-radius:10px;padding:0 8px;font-size:12px;font-weight:700}small.chips{display:block;color:#2b6cb0}.tgl{font-size:12px;margin:-2px 0 4px}
+.cvl{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px;border:1.5px solid #fff;box-shadow:0 0 0 1px #0002}.cv-have{background:#3b8a3e}.cv-near{background:#ef8f1f}.cv-none{background:#8a8a85}.cvrow{display:block;width:100%;text-align:left;border:0;background:none;padding:3px 4px;border-radius:5px;cursor:pointer;font:inherit}.cvrow:hover{background:#0000000d}.cvrow.on{background:#e6f1fb}.cvrow small{color:var(--muted)}.mthd{margin:6px 0 1px}details.mtf{margin-top:2px}details.mtf>summary.mthd{margin:0;padding:4px 2px}.mcnt{float:right;background:#eef4ef;color:#2f6b3f;border-radius:10px;padding:0 8px;font-size:12px;font-weight:700}small.chips{display:block;color:#2b6cb0}.tgl{font-size:12px;margin:-2px 0 4px}
 .seg button.on{background:var(--accent,#2e6b45);color:#fff}
 .lg{font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:3px}
 .lg span::before{content:"";display:inline-block;width:14px;height:10px;margin-right:6px;vertical-align:-1px;border-radius:2px;background:var(--c)}
@@ -536,6 +536,7 @@ function setLayer(name){
   .catch(function(e){toast(e.message,8000);setLayer("지형 (OpenTopoMap)");});}
 Object.keys(LAYERS).forEach(function(k){$("layerSel").appendChild(h("option",{value:k,text:k}));});
 $("layerSel").onchange=function(){setLayer(this.value);};
+var gCov=null,CV_SEL=null; // 산 지도 (v11.2)
 var gNet=L.layerGroup().addTo(map),gGpx=L.layerGroup().addTo(map),gTgt=L.layerGroup().addTo(map),gRad=L.layerGroup().addTo(map),gRoute=L.layerGroup().addTo(map),gEdit=L.layerGroup().addTo(map),gCp=L.layerGroup().addTo(map),gDraw=L.layerGroup().addTo(map);
 var SHOW={net:true,gpx:true,tgt:true,hike:false};
 function showNet(){SHOW.net=true;ensureNet().then(function(){drawNet();}).catch(function(e){toast(e.message,6000);});}
@@ -950,7 +951,7 @@ function pacePanel(p){var P0=hpPace(PACE);p.appendChild(h("h3",{text:"내 페이
 
 // ============ 패널 ============
 function showTab(t){[].forEach.call(document.querySelectorAll("#tabs button"),function(b){b.classList.toggle("on",b.dataset.t===t);});
-  [].forEach.call(document.querySelectorAll(".panel"),function(p){p.classList.toggle("on",p.id==="p-"+t);});}
+  [].forEach.call(document.querySelectorAll(".panel"),function(p){p.classList.toggle("on",p.id==="p-"+t);});cvDraw();}
 [].forEach.call(document.querySelectorAll("#tabs button"),function(b){b.onclick=function(){showTab(b.dataset.t);};});
 function inp(label,val,on,attrs){var e=h("input",Object.assign({value:val==null?"":val},attrs||{}));e.addEventListener("change",function(){on(e.value,e);});return h("label",{cls:"f"},[label,e]);}
 function cbx(label,val,on){var e=h("input",{type:"checkbox",checked:val});e.addEventListener("change",function(){on(e.checked);});return h("label",{cls:"chk"},[e,label]);}
@@ -1136,6 +1137,16 @@ function hpPassTargets(pts,targets){var out=[];if(!pts||!pts.length)return out;
 function hpCourseLink(pts,group,targets){var tg=hpPassTargets(pts,targets);if(tg.length||!group||!pts||!pts.length)return {tg:tg,pin:false};
   var g=hpBaseName(group),best=null,bd=15000;for(var id in targets){var t=targets[id];if(!t||t.lat==null||hpBaseName(t.n)!==g)continue;var d=hpDistM(pts[0],[t.lat,t.lon]);if(d<bd){bd=d;best=id;}}
   return best?{tg:[best],pin:true}:{tg:[],pin:false};}
+// v11.2 (2026-11-30 사용자 요청 C안 '산 지도'): 경로가 인증 반경 안은 안 지나지만 maxM(기본 600m) 안을 지나는 인증 지점 → [[id, 거리m],…] (index.json nr)
+function hpNearTargets(pts,targets,tg,maxM){maxM=maxM||600;var out=[],skip={};(tg||[]).forEach(function(id){skip[id]=1;});if(!pts||!pts.length)return out;
+  var la0=90,la1=-90,lo0=180,lo1=-180;pts.forEach(function(p){la0=Math.min(la0,p[0]);la1=Math.max(la1,p[0]);lo0=Math.min(lo0,p[1]);lo1=Math.max(lo1,p[1]);});var dg=maxM/90000+0.001;
+  for(var id in targets){var t=targets[id];if(skip[id]||!t||t.lat==null)continue;if(t.lat<la0-dg||t.lat>la1+dg||t.lon<lo0-dg*1.3||t.lon>lo1+dg*1.3)continue;
+    var d=hpTrackNearM(pts,[t.lat,t.lon]);if(d<=maxM&&d>hpCertM(t))out.push([id,Math.round(d)]);}
+  return out.sort(function(a,b){return a[1]-b[1];});}
+// 산 지도: 프로그램 인증 지점마다 코스 상태 — have(코스 있음: tg) · near(근처만: nr, 가장 가까운 m) · 없음. courses = index.json 항목
+function hpCoverage(courses,prog){var have={},near={};(courses||[]).forEach(function(c){if(c.archived)return;(c.tg||[]).forEach(function(id){(have[id]=have[id]||[]).push(c);});
+    (c.nr||[]).forEach(function(x){var id=x[0];if(!near[id]||x[1]<near[id].d)near[id]={d:x[1],c:c};});});
+  return ((prog&&prog.targets)||[]).map(function(id){return {id:id,st:have[id]?"have":near[id]?"near":"none",cs:have[id]||[],near:near[id]||null};});}
 // 검색: 띄어쓰기·기호 무시, 초성(ㄴㅈㅅ) 가능 · 맞으면 true
 var HP_CHO="ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
 function hpNorm(t){return String(t||"").toLowerCase().replace(/[\s·()\[\],.\-_\/]+/g,"");}
@@ -1395,7 +1406,7 @@ var crsGroupE=hpGroup,shortE=hpShort,famsE=hpFamilies,famTitleE=hpFamTitle;
 function cpNamesE(cps){var o=[];(cps||[]).forEach(function(x){var n=String(x.name||x.n||"").replace(/\s*\(복귀\)$/,"").trim();if(n&&o.indexOf(n)<0)o.push(n);});return o;}
 function indexEntry(o,path,by,prev){var e={id:o.id,name:o.name,updatedAt:o.updatedAt,path:path,km:o.checkpoints.length?o.checkpoints[o.checkpoints.length-1].km:0,by:by,
   group:o.group||"",family:o.family||"",alts:(o.alts||[]).map(function(a){return a.id;}),archived:!!o.archived,date:o.date||""};
-  if(CAT&&CAT.targets){var pts=o.track&&o.track.length?o.track:o.checkpoints.filter(function(x){return x.lat!=null;}).map(function(x){return [x.lat,x.lon];});var L=hpCourseLink(pts,o.group||"",CAT.targets);e.tg=L.tg;e.pin=L.pin;}
+  if(CAT&&CAT.targets){var pts=o.track&&o.track.length?o.track:o.checkpoints.filter(function(x){return x.lat!=null;}).map(function(x){return [x.lat,x.lon];});var L=hpCourseLink(pts,o.group||"",CAT.targets);e.tg=L.tg;e.pin=L.pin;e.nr=hpNearTargets(pts,CAT.targets,L.tg);}
   else if(prev){e.tg=prev.tg;e.pin=prev.pin;}
   e.cpn=cpNamesE(o.checkpoints);return e;}
 function renderCps(){var p=$("p-cps");p.textContent="";if(!META){p.appendChild(h("p",{cls:"msg",text:"코스를 먼저 여세요."}));return;}
@@ -1597,6 +1608,7 @@ function renderRepo(){var p=$("p-repo");p.textContent="";
   function fold(key,sum,dflt,q){var d=h("details",{cls:"tree"},[h("summary",null,sum)]);d.open=q?true:tOpen[key]!=null?!!tOpen[key]:dflt;
     d.addEventListener("toggle",function(){if(q)return;tOpen[key]=d.open;ls("ce.treeOpen",JSON.stringify(tOpen));});return d;}
   function drawList(){b1.textContent="";var q=(ls("ce.repoQ")||"").trim(),all=LIST.cloud;
+    if(RV==="map"){if(CAT)cvList(b1,q);else{cvClear();b1.appendChild(h("p",{cls:"msg",text:"산 목록을 못 받아서 산 지도를 그릴 수 없어요."}));}return;}cvClear();
     if(RV!=="tree"||!CAT){var today=new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
       var L=all.filter(function(e){return hpCourseMatch(e,q,CAT?CAT.targets:{});});
       if(RV==="soon")L=L.filter(function(e){return e.date&&e.date>=today;}).sort(function(a,b){return a.date.localeCompare(b.date);});
@@ -1628,7 +1640,7 @@ function renderRepo(){var p=$("p-repo");p.textContent="";
     if(T.archived.length){var ad=fold("arch",[h("b",{text:"보관함 · "+T.archived.length})],false,q);T.archived.forEach(function(e){ad.appendChild(cRow(e,e.name,1));});b1.appendChild(ad);}
     if(!T.n&&q)b1.appendChild(h("p",{cls:"msg",text:"맞는 코스가 없어요."}));}
   var qi=h("input",{type:"search",value:ls("ce.repoQ")||"",placeholder:"산·인증 봉우리·지점·코스·지역 (예: 천왕봉, ㅈㄹㅅ, 함양)"});qi.addEventListener("input",function(){ls("ce.repoQ",qi.value);drawList();});
-  var seg=h("div",{cls:"row seg"},[["tree","트리"],["recent","최근 고친 순"],["soon","다가오는 산행"]].map(function(x){return h("button",{cls:x[0]===RV?"on":"",text:x[1],onclick:function(){ls("ce.repoView",x[0]);renderRepo();}});})
+  var seg=h("div",{cls:"row seg"},[["tree","트리"],["map","산 지도"],["recent","최근 고친 순"],["soon","다가오는 산행"]].map(function(x){return h("button",{cls:x[0]===RV?"on":"",text:x[1],onclick:function(){ls("ce.repoView",x[0]);renderRepo();}});})
     .concat(RV==="tree"&&CAT?[cbx("코스 없는 산도",ls("ce.treeAll")==="1",function(v){ls("ce.treeAll",v?"1":"");drawList();})]:[]));
   b1=h("div",{cls:"list"});var b1wrap=h("div",null,[qi,seg,b1]);drawList();
   // 앱 코스: 기본은 펼침 (접어 두면 이 PC에 기억)
@@ -1825,6 +1837,48 @@ function tgtProgs(id){return CAT?(CAT.programs||[]).filter(function(p){return (p
 // 인증 지점 이름: "불곡산 (상봉 정상석)" · 뜻 없는 보조 이름(정상석·안내판…)은 뺌
 function tgtName(t){var n=String(t.n||"").replace(/\(.*?\)/g,"").trim(),s=String(t.sub||"").trim();return s&&!/^(정상석|정상\s*표지판|정상|안내판|표지판|표지석)$/.test(s)?n+" ("+s+")":n;}
 function reEsc(s){return String(s).replace(/[.*+?^${}()|[\]\\"]/g,"\\$&");}
+// ============ 산 지도 (v11.2, 2026-11-30 사용자 요청 C안) ============
+// 코스 탭 '산 지도': 프로그램 인증 지점을 지도에 색으로 — 초록 코스 있음(경로가 인증 반경 안, index.json tg) · 주황 근처만(600m 안·반경 밖, nr) · 회색 코스 없음
+// 오른쪽 목록은 코스 없는 산(시·도별)·근처만 · 누르면 지도가 그 산으로, 지도 점을 누르면 코스 열기 / '이 산으로 새 산행'
+function cvProg(){var ps=(CAT&&CAT.programs)||[],id=ls("ce.cvProg");return ps.filter(function(p){return p.id===id;})[0]||ps[0]||null;}
+function cvClear(){if(gCov)gCov.clearLayers();}
+function cvState(){var p=cvProg();return p?hpCoverage(LIST?LIST.cloud:[],p):[];}
+function cvTName(t){var n=String(t.n),s=t.sub||"";return s&&n.indexOf(s)<0?n+" "+s:n;}
+function cvGo(id){var t=CAT&&CAT.targets[id];if(!t||t.lat==null)return;CV_SEL=id;map.setView([t.lat,t.lon],Math.max(map.getZoom(),11));cvDraw();renderRepo();}
+function cvNew(id){var t=CAT.targets[id];nwStart();if(!NW)return;NW.q=String(t.n).replace(/\(.*?\)/g,"").trim();
+  nwChoose({n:NW.q,sub:t.sub||"",lat:t.lat,lon:t.lon,h:t.h||null,src:"cat",tid:id,progs:tgtProgs(id),where:[t.sido,t.sgg].filter(Boolean).join(" ")});renderPanels();}
+function cvPopup(x){var t=CAT.targets[x.id],box=h("div",{style:"min-width:190px;font-size:13px"});
+  box.appendChild(h("b",{text:cvTName(t)}));box.appendChild(h("div",{cls:"msg",text:[t.sido,t.sgg,t.h?t.h+"m":""].filter(Boolean).join(" · ")}));
+  if(x.st==="have"){box.appendChild(h("div",{style:"margin:4px 0 2px;color:#2f6b3f;font-weight:700",text:"코스 "+x.cs.length+"개"}));
+    x.cs.forEach(function(e){box.appendChild(h("button",{cls:"cvrow",text:"› "+e.name,onclick:function(){openCloud(e.path||CS_DIR+e.id+".json",e.name);}}));});}
+  else{if(x.st==="near")box.appendChild(h("div",{style:"margin:4px 0;color:#b4640a",text:"근처만: '"+x.near.c.name+"' 경로가 "+x.near.d+"m 떨어져 지나가요 (인증 반경 "+tgtCertM(t)+"m 밖)"}));
+    else box.appendChild(h("div",{style:"margin:4px 0;color:#666",text:"코스 없음"}));
+    if(x.st==="near")box.appendChild(h("button",{cls:"cvrow",text:"› 그 코스 열기",onclick:function(){var e=x.near.c;openCloud(e.path||CS_DIR+e.id+".json",e.name);}}));
+    box.appendChild(h("button",{cls:"pri",style:"margin-top:4px;width:100%",text:"＋ 이 산으로 새 산행",onclick:function(){map.closePopup();cvNew(x.id);}}));}
+  return box;}
+function cvDraw(){if(!gCov)gCov=L.layerGroup().addTo(map);gCov.clearLayers();var pr=$("p-repo");if(!CAT||!LIST||NW||ls("ce.repoView")!=="map"||!pr||!pr.classList.contains("on"))return;var only=ls("ce.cvOnly")==="1",C={have:"#3b8a3e",near:"#ef8f1f",none:"#8a8a85"};
+  cvState().forEach(function(x){var t=CAT.targets[x.id];if(!t||t.lat==null)return;if(only&&x.st==="have")return;var on=CV_SEL===x.id;
+    var m=L.circleMarker([t.lat,t.lon],{radius:on?9:6,color:on?"#185fa5":"#fff",weight:on?3:1.5,fillColor:C[x.st],fillOpacity:1,bubblingMouseEvents:false})
+      .bindTooltip(cvTName(t)+(x.st==="have"?" · 코스 "+x.cs.length:x.st==="near"?" · 근처 "+x.near.d+"m":" · 코스 없음")).bindPopup(function(){return cvPopup(x);}).addTo(gCov);
+    m.on("click",function(ev){L.DomEvent.stopPropagation(ev);CV_SEL=x.id;});if(on)setTimeout(function(){m.openPopup();},50);});}
+function cvList(box,q){var P=cvProg(),S=cvState(),ps=(CAT.programs||[]);
+  var sel=h("select",{style:"width:auto;flex:1"},ps.map(function(p){var o=h("option",{value:p.id,text:p.n||p.id});if(P&&p.id===P.id)o.selected=true;return o;}));
+  sel.onchange=function(){ls("ce.cvProg",sel.value);CV_SEL=null;cvDraw();renderRepo();};
+  var n={have:0,near:0,none:0};S.forEach(function(x){n[x.st]++;});
+  box.appendChild(h("div",{cls:"row"},[sel,cbx("코스 없음만",ls("ce.cvOnly")==="1",function(v){ls("ce.cvOnly",v?"1":"");cvDraw();})]));
+  box.appendChild(h("p",{cls:"msg"},[h("i",{cls:"cvl cv-have"}),"코스 있음 "+n.have+"  ",h("i",{cls:"cvl cv-near"}),"근처만 "+n.near+"  ",h("i",{cls:"cvl cv-none"}),"코스 없음 "+n.none+"  · 전체 "+S.length]));
+  box.appendChild(h("div",{cls:"row"},[h("button",{text:"지도에 전체 보기",onclick:function(){var b=[];S.forEach(function(x){var t=CAT.targets[x.id];if(t&&t.lat!=null)b.push([t.lat,t.lon]);});if(b.length)map.fitBounds(b,{padding:[20,20]});}})]));
+  var mq=function(x){return !q||hpCourseMatch({name:cvTName(CAT.targets[x.id]),cpn:[],tg:[x.id]},q,CAT.targets);};
+  function row(x,extra){var t=CAT.targets[x.id];return h("button",{cls:"cvrow"+(CV_SEL===x.id?" on":""),onclick:function(){cvGo(x.id);}},[h("i",{cls:"cvl cv-"+x.st}),(t.seq?t.seq+" ":"")+cvTName(t),h("small",{text:"  "+[t.sgg,t.h?t.h+"m":"",extra].filter(Boolean).join(" · ")})]);}
+  var near=S.filter(function(x){return x.st==="near"&&mq(x);});
+  if(near.length){box.appendChild(h("div",{cls:"cathd",text:"근처만 "+near.length+" · 지점만 넣으면 연결돼요"}));near.forEach(function(x){box.appendChild(row(x,x.near.d+"m · "+x.near.c.name));});}
+  var none=S.filter(function(x){return x.st==="none"&&mq(x);}),by={};none.forEach(function(x){var r=CAT.targets[x.id].sido||"기타";(by[r]=by[r]||[]).push(x);});
+  box.appendChild(h("div",{cls:"cathd",text:"코스 없는 산 "+none.length}));if(!none.length)box.appendChild(h("p",{cls:"msg",text:"모든 산에 코스가 있어요."}));
+  Object.keys(by).sort(function(a,b){return by[b].length-by[a].length||a.localeCompare(b);}).forEach(function(r){var tOpen={};try{tOpen=JSON.parse(ls("ce.treeOpen")||"{}");}catch(er){}
+    var k="cv:"+(P&&P.id)+":"+r,d=h("details",{cls:"tree"},[h("summary",null,[h("b",{text:r}),h("small",{cls:"msg",text:"  "+by[r].length})])]);
+    d.open=!!q||by[r].some(function(x){return x.id===CV_SEL;})||!!tOpen[k];d.addEventListener("toggle",function(){if(q)return;var o={};try{o=JSON.parse(ls("ce.treeOpen")||"{}");}catch(er){}o[k]=d.open;ls("ce.treeOpen",JSON.stringify(o));});
+    by[r].forEach(function(x){d.appendChild(row(x));});box.appendChild(d);});
+  cvDraw();}
 function nwStart(force){if(!force&&dirty&&!confirm("저장 안 한 변경이 있어요. 버리고 새 산행을 만들까요?"))return;
   if(mode)endMode();META=null;CP=[];SEG=[];HOW=[];sel={t:null,i:-1};undoS=[];redoS=[];dirty=false;lastSaved=null;ROUTE_SIG=null;
   NW={q:"",sq:0,res:[],resMsg:"",mt:null,pois:[],poiBox:null,picks:[],legs:[],cache:{},pref:ls("ce.nwPref")==="short"?"short":"trail",start:"09:00",name:"",load:""};
