@@ -79,7 +79,7 @@ h3{font-size:13px;margin:14px 0 6px;color:var(--muted)}
 details.fold>summary{cursor:pointer;font-size:13px;font-weight:700;color:var(--muted);margin:14px 0 6px;list-style:revert}
 .cathd{margin:12px 0 4px;font-size:12px;font-weight:800;color:var(--muted);letter-spacing:.04em;border-bottom:1px solid var(--line,#ddd)}
 details.tree{margin:2px 0 2px 6px}details.tree>summary{cursor:pointer;padding:5px 2px;list-style:revert}
-.cvl{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px;border:1.5px solid #fff;box-shadow:0 0 0 1px #0002}.cv-have{background:#3b8a3e}.cv-near{background:#ef8f1f}.cv-none{background:#8a8a85}.cvrow{display:block;width:100%;text-align:left;border:0;background:none;padding:3px 4px;border-radius:5px;cursor:pointer;font:inherit}.cvrow:hover{background:#0000000d}.cvrow.on{background:#e6f1fb}.cvrow small{color:var(--muted)}.mthd{margin:6px 0 1px}details.mtf{margin-top:2px}details.mtf>summary.mthd{margin:0;padding:4px 2px}.mcnt{float:right;background:#eef4ef;color:#2f6b3f;border-radius:10px;padding:0 8px;font-size:12px;font-weight:700}small.chips{display:block;color:#2b6cb0}.tgl{font-size:12px;margin:-2px 0 4px}
+.cvl{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px;border:1.5px solid #fff;box-shadow:0 0 0 1px #0002}.cvl.cv-have{background:#fff;border:3px solid #e07a10;box-shadow:none}.cvl.cv-near{background:#fff;border:3px dashed #e07a10;box-shadow:none}.cvl.cv-none{background:#fff;border:3px solid #5f6a62;box-shadow:none}.cvrow{display:block;width:100%;text-align:left;border:0;background:none;padding:3px 4px;border-radius:5px;cursor:pointer;font:inherit}.cvrow:hover{background:#0000000d}.cvrow.on{background:#e6f1fb}.cvrow small{color:var(--muted)}.mthd{margin:6px 0 1px}details.mtf{margin-top:2px}details.mtf>summary.mthd{margin:0;padding:4px 2px}.mcnt{float:right;background:#eef4ef;color:#2f6b3f;border-radius:10px;padding:0 8px;font-size:12px;font-weight:700}small.chips{display:block;color:#2b6cb0}.tgl{font-size:12px;margin:-2px 0 4px}
 .seg button.on{background:var(--accent,#2e6b45);color:#fff}
 .lg{font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:3px}
 .lg span::before{content:"";display:inline-block;width:14px;height:10px;margin-right:6px;vertical-align:-1px;border-radius:2px;background:var(--c)}
@@ -1838,7 +1838,7 @@ function tgtProgs(id){return CAT?(CAT.programs||[]).filter(function(p){return (p
 function tgtName(t){var n=String(t.n||"").replace(/\(.*?\)/g,"").trim(),s=String(t.sub||"").trim();return s&&!/^(정상석|정상\s*표지판|정상|안내판|표지판|표지석)$/.test(s)?n+" ("+s+")":n;}
 function reEsc(s){return String(s).replace(/[.*+?^${}()|[\]\\"]/g,"\\$&");}
 // ============ 산 지도 (v11.2, 2026-11-30 사용자 요청 C안) ============
-// 코스 탭 '산 지도': 프로그램 인증 지점을 지도에 색으로 — 초록 코스 있음(경로가 인증 반경 안, index.json tg) · 주황 근처만(600m 안·반경 밖, nr) · 회색 코스 없음
+// 코스 탭 '산 지도': 프로그램 인증 지점을 지도에 색으로 — 주황 테두리 코스 있음(경로가 인증 반경 안, index.json tg) · 주황 점선 근처만(600m 안·반경 밖, nr) · 회색 테두리 코스 없음 (v11.3 앱 지도와 같은 색)
 // 오른쪽 목록은 코스 없는 산(시·도별)·근처만 · 누르면 지도가 그 산으로, 지도 점을 누르면 코스 열기 / '이 산으로 새 산행'
 function cvProg(){var ps=(CAT&&CAT.programs)||[],id=ls("ce.cvProg");return ps.filter(function(p){return p.id===id;})[0]||ps[0]||null;}
 function cvClear(){if(gCov)gCov.clearLayers();}
@@ -1856,9 +1856,9 @@ function cvPopup(x){var t=CAT.targets[x.id],box=h("div",{style:"min-width:190px;
     if(x.st==="near")box.appendChild(h("button",{cls:"cvrow",text:"› 그 코스 열기",onclick:function(){var e=x.near.c;openCloud(e.path||CS_DIR+e.id+".json",e.name);}}));
     box.appendChild(h("button",{cls:"pri",style:"margin-top:4px;width:100%",text:"＋ 이 산으로 새 산행",onclick:function(){map.closePopup();cvNew(x.id);}}));}
   return box;}
-function cvDraw(){if(!gCov)gCov=L.layerGroup().addTo(map);gCov.clearLayers();var pr=$("p-repo");if(!CAT||!LIST||NW||ls("ce.repoView")!=="map"||!pr||!pr.classList.contains("on"))return;var only=ls("ce.cvOnly")==="1",C={have:"#3b8a3e",near:"#ef8f1f",none:"#8a8a85"};
+function cvDraw(){if(!gCov)gCov=L.layerGroup().addTo(map);gCov.clearLayers();var pr=$("p-repo");if(!CAT||!LIST||NW||ls("ce.repoView")!=="map"||!pr||!pr.classList.contains("on"))return;var only=ls("ce.cvOnly")==="1",C={have:"#e07a10",near:"#e07a10",none:"#5f6a62"}; // v11.3 앱 지도와 같은 색: 흰 바탕 + 주황 테두리 = 코스 있음(근처만은 점선), 회색 테두리 = 코스 없음
   cvState().forEach(function(x){var t=CAT.targets[x.id];if(!t||t.lat==null)return;if(only&&x.st==="have")return;var on=CV_SEL===x.id;
-    var m=L.circleMarker([t.lat,t.lon],{radius:on?9:6,color:on?"#185fa5":"#fff",weight:on?3:1.5,fillColor:C[x.st],fillOpacity:1,bubblingMouseEvents:false})
+    var m=L.circleMarker([t.lat,t.lon],{radius:on?9:6,color:on?"#185fa5":C[x.st],weight:3,dashArray:x.st==="near"&&!on?"3 3":null,fillColor:"#fff",fillOpacity:1,className:"cv-"+x.st,bubblingMouseEvents:false})
       .bindTooltip(cvTName(t)+(x.st==="have"?" · 코스 "+x.cs.length:x.st==="near"?" · 근처 "+x.near.d+"m":" · 코스 없음")).bindPopup(function(){return cvPopup(x);}).addTo(gCov);
     m.on("click",function(ev){L.DomEvent.stopPropagation(ev);CV_SEL=x.id;});if(on)setTimeout(function(){m.openPopup();},50);});}
 function cvList(box,q){var P=cvProg(),S=cvState(),ps=(CAT.programs||[]);
