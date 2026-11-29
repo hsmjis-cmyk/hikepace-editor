@@ -413,7 +413,6 @@ function gpxGrid(){var c=gpxC();if(!c||c.length<2)return null;return GPX.grid||(
 function routeSig(){return SEG.map(function(s){return s.length+":"+(s.length?s[s.length-1][0].toFixed(6)+s[s.length-1][1].toFixed(6):"");}).join("|")+"#"+lenM([].concat.apply([],SEG)).toFixed(1);}
 function rAt(km){var g=0;for(var i=0;i<SEG.length;i++){var s=SEG[i];for(var k=1;k<s.length;k++){var d=hav(s[k-1],s[k])/1000;if(g+d>=km-1e-9){var f=d>0?(km-g)/d:0;return {i:i,k:k,ll:[s[k-1][0]+f*(s[k][0]-s[k-1][0]),s[k-1][1]+f*(s[k][1]-s[k-1][1])]};}g+=d;}}
   var L=SEG[SEG.length-1];return {i:SEG.length-1,k:L.length,ll:[L[L.length-1][0],L[L.length-1][1]]};}
-function cpGkm(j){var g=0;for(var i=0;i<j;i++)g+=lenM(SEG[i])/1000;return g;}
 // 경로를 5m 간격으로 재서 GPX 와의 거리 · 차이 목록
 function gpxDiff(){var gg=gpxGrid();if(!gg||!META)return null;var key=routeSig()+"|"+GA.T+"|"+GPX.c.length;if(GA.cache&&GA.cache.key===key)return GA.cache;
   var S=[],g=0;SEG.forEach(function(s,i){for(var k=1;k<s.length;k++){var a=s[k-1],b=s[k],d=hav(a,b),n=Math.max(1,Math.ceil(d/5));for(var q=(k===1&&i===0?0:1);q<=n;q++){var f=q/n,p=[a[0]+f*(b[0]-a[0]),a[1]+f*(b[1]-a[1])],r=gridNear(gg,p,60);S.push({i:i,p:p,km:(g+d*f)/1000,d:r?r.d:Infinity});}g+=d;}});
