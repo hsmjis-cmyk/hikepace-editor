@@ -192,6 +192,7 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
   __export(index_exports, {
     HP_CATS: () => HP_CATS,
     HP_CHO: () => HP_CHO,
+    HP_NET_ROAD: () => HP_NET_ROAD,
     HP_OVP: () => HP_OVP,
     HP_PACE_DEF: () => HP_PACE_DEF,
     HP_SIDO: () => HP_SIDO,
@@ -243,10 +244,13 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     hpModelMin: () => hpModelMin,
     hpMoveTargetInCourse: () => hpMoveTargetInCourse,
     hpNearTargets: () => hpNearTargets,
+    hpNetFromOsm: () => hpNetFromOsm,
+    hpNetQuery: () => hpNetQuery,
     hpNetRoute: () => hpNetRoute,
     hpNorm: () => hpNorm,
     hpNormT: () => hpNormT,
     hpNotesTime: () => hpNotesTime,
+    hpOsmFactor: () => hpOsmFactor,
     hpOsmRestricted: () => hpOsmRestricted,
     hpOverpass: () => hpOverpass,
     hpPace: () => hpPace,
@@ -1650,6 +1654,41 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     }
     return null;
   }
+  var HP_NET_ROAD = 4;
+  function hpOsmFactor(t) {
+    return /^(path|footway|track|steps|bridleway)$/.test((t || {}).highway || "") ? 1 : HP_NET_ROAD;
+  }
+  function hpNetQuery(b) {
+    return '[out:json][timeout:60];way["highway"~"^(path|footway|track|steps|bridleway|pedestrian|service|unclassified|residential|living_street|tertiary|secondary|primary)$"](' + b.map(function(x) {
+      return (+x).toFixed(5);
+    }).join(",") + ");out body qt;>;out skel qt;";
+  }
+  function hpNetFromOsm(j) {
+    var idx = {}, c = [], e = [], F = [], ways = [], bad = [];
+    (j.elements || []).forEach(function(x) {
+      if (x.type === "node") {
+        idx[x.id] = c.length / 2;
+        c.push(x.lat, x.lon);
+      }
+    });
+    (j.elements || []).forEach(function(x) {
+      if (x.type !== "way") return;
+      var no = hpOsmRestricted(x.tags), line = [];
+      for (var k = 0; k < x.nodes.length; k++) {
+        var a = idx[x.nodes[k]];
+        if (a != null) line.push([c[2 * a], c[2 * a + 1]]);
+        if (k && !no) {
+          var p = idx[x.nodes[k - 1]], q = idx[x.nodes[k]];
+          if (p != null && q != null) {
+            e.push(p, q, hpDistM([c[2 * p], c[2 * p + 1]], [c[2 * q], c[2 * q + 1]]));
+            F.push(hpOsmFactor(x.tags));
+          }
+        }
+      }
+      if (line.length > 1) (no ? bad : ways).push(line);
+    });
+    return { c, e, F, ways, bad };
+  }
 
   // src/io.ts
   function hpParseGpx(text) {
@@ -1807,10 +1846,13 @@ function hpMatch(){return __hpCore().hpMatch.apply(this,arguments);}
 function hpModelMin(){return __hpCore().hpModelMin.apply(this,arguments);}
 function hpMoveTargetInCourse(){return __hpCore().hpMoveTargetInCourse.apply(this,arguments);}
 function hpNearTargets(){return __hpCore().hpNearTargets.apply(this,arguments);}
+function hpNetFromOsm(){return __hpCore().hpNetFromOsm.apply(this,arguments);}
+function hpNetQuery(){return __hpCore().hpNetQuery.apply(this,arguments);}
 function hpNetRoute(){return __hpCore().hpNetRoute.apply(this,arguments);}
 function hpNorm(){return __hpCore().hpNorm.apply(this,arguments);}
 function hpNormT(){return __hpCore().hpNormT.apply(this,arguments);}
 function hpNotesTime(){return __hpCore().hpNotesTime.apply(this,arguments);}
+function hpOsmFactor(){return __hpCore().hpOsmFactor.apply(this,arguments);}
 function hpOsmRestricted(){return __hpCore().hpOsmRestricted.apply(this,arguments);}
 function hpOverpass(){return __hpCore().hpOverpass.apply(this,arguments);}
 function hpPace(){return __hpCore().hpPace.apply(this,arguments);}
@@ -1843,7 +1885,7 @@ function hpTrackNearM(){return __hpCore().hpTrackNearM.apply(this,arguments);}
 function hpWxLine(){return __hpCore().hpWxLine.apply(this,arguments);}
 function hpWxSummary(){return __hpCore().hpWxSummary.apply(this,arguments);}
 function hpWxText(){return __hpCore().hpWxText.apply(this,arguments);}
-var HP_CATS=__hpCore().HP_CATS,HP_CHO=__hpCore().HP_CHO,HP_OVP=__hpCore().HP_OVP,HP_PACE_DEF=__hpCore().HP_PACE_DEF,HP_SIDO=__hpCore().HP_SIDO;
+var HP_CATS=__hpCore().HP_CATS,HP_CHO=__hpCore().HP_CHO,HP_NET_ROAD=__hpCore().HP_NET_ROAD,HP_OVP=__hpCore().HP_OVP,HP_PACE_DEF=__hpCore().HP_PACE_DEF,HP_SIDO=__hpCore().HP_SIDO;
 // </hp-common>
 // ============ 공통 ============
 var RAD=Math.PI/180;
@@ -1985,7 +2027,7 @@ function ovpT(){return window.__ovpTimeout||OVP_T;}
 function overpass(q){return hpOverpass(q,{timeout:ovpT(),now:function(x){OVP_NOW=x;}});}
 function boxIn(b,B){return !!(b&&B&&b[0]>=B[0]&&b[1]>=B[1]&&b[2]<=B[2]&&b[3]<=B[3]);}
 // 산길 우선 길찾기: 산길(path·footway·track·steps·bridleway)이 아닌 길(도로)은 4배 먼 길로 친다
-function osmFactor(t){return /^(path|footway|track|steps|bridleway)$/.test((t||{}).highway||"")?1:4;}
+function osmFactor(t){return hpOsmFactor(t);}
 var NET_LOADING_BOX=null;
 function ensureNet(extraPts){
   var b=courseBox(0.012);if(extraPts)extraPts.forEach(function(p){if(!b)b=[p[0]-0.012,p[1]-0.012,p[0]+0.012,p[1]+0.012];else{b[0]=Math.min(b[0],p[0]-0.012);b[1]=Math.min(b[1],p[1]-0.012);b[2]=Math.max(b[2],p[0]+0.012);b[3]=Math.max(b[3],p[1]+0.012);}});
@@ -1996,12 +2038,10 @@ function ensureNet(extraPts){
   // 이미 받은 범위와 합쳐 넓혀 받음(너무 넓지 않으면): 앞에서 찍은 곳도 계속 길이 있음
   if(NET&&NET_BOX){var u=[Math.min(b[0],NET_BOX[0]),Math.min(b[1],NET_BOX[1]),Math.max(b[2],NET_BOX[2]),Math.max(b[3],NET_BOX[3])];if(u[2]-u[0]<=0.12&&u[3]-u[1]<=0.15)b=u;}
   NET_LOADING_BOX=b;
-  var q='[out:json][timeout:60];way["highway"~"^(path|footway|track|steps|bridleway|pedestrian|service|unclassified|residential|living_street|tertiary|secondary|primary)$"]('+b.map(function(x){return x.toFixed(5);}).join(",")+');out body qt;>;out skel qt;';
+  var q=hpNetQuery(b); // v1.0: 길 고르는 기준은 공통 코어 한 곳(산길 1배·도로 4배)
   toast("오픈스트리트맵 등산로를 받는 중…",8000);
   NET_LOADING=overpass(q).then(function(j){
-      var idx={},c=[],e=[],F=[],ways=[];j.elements.forEach(function(x){if(x.type==="node"){idx[x.id]=c.length/2;c.push(x.lat,x.lon);}});
-      var bad=[];j.elements.forEach(function(x){if(x.type!=="way")return;var no=osmRestricted(x.tags),line=[];for(var k=0;k<x.nodes.length;k++){var a=idx[x.nodes[k]];if(a!=null)line.push([c[2*a],c[2*a+1]]);
-        if(k&&!no){var p=idx[x.nodes[k-1]],q2=idx[x.nodes[k]];if(p!=null&&q2!=null){e.push(p,q2,hav([c[2*p],c[2*p+1]],[c[2*q2],c[2*q2+1]]));F.push(osmFactor(x.tags));}}}if(line.length>1)(no?bad:ways).push(line);});
+      var g=hpNetFromOsm(j),c=g.c,e=g.e,F=g.F,ways=g.ways,bad=g.bad;
       if(e.length<3)throw new Error("이 범위에 등산로 데이터가 없어요");
       NET=buildNet(c,e,F);NET.ways=ways;NET.bad=bad;NET_BOX=b;NET_LOADING=null;NET_LOADING_BOX=null;drawNet();netSave(b,c,e,ways,bad,F);toast("등산로 "+ways.length+"개 받음"+(bad.length?" · 출입 금지·비공식 "+bad.length+"개는 검은 점선(맞추기에서 제외)":""));return NET;})
     .catch(function(err){NET_LOADING=null;NET_LOADING_BOX=null;var o=netLoad(b);if(o){toast("인터넷이 안 돼서 저장해 둔 등산로를 써요",5000);return o;}throw err;});
@@ -2013,7 +2053,7 @@ function netLoad(b){try{var o=JSON.parse(localStorage.getItem(netKey())||"null")
   NET=buildNet(o.c,o.e,o.f);NET.ways=o.w||[];NET.bad=o.bad||[];NET_BOX=B;drawNet();return NET;}catch(x){return null;}}
 function netSavedAt(){try{var o=JSON.parse(localStorage.getItem(netKey())||"null");return o&&o.t?new Date(o.t).toLocaleString("ko-KR"):"";}catch(x){return "";}}
 // 출입 금지·비공식 표시가 있는 길 (앱과 같은 규칙): 검은 점선으로만 보이고 등산로 맞추기·그리기에서 쓰지 않음
-function osmRestricted(t){return hpOsmRestricted(t);}
+
 function buildNet(c,E,F){return hpBuildNet(c,E,F);}
 // trail=true: 산길 우선(도로 4배) 가중치로 찾고, 거리(m)는 실제 길이
 function netRoute(net,pa,pb,trail){return hpNetRoute(net,pa,pb,trail);}
@@ -2021,7 +2061,7 @@ function segEnds(i){var s=SEG[i];var pa=cpLL(i),pb=cpLL(i+1);if(s&&s.length>=2){
 function alignSeg(i,net,force){
   var e=segEnds(i),pa=e[0],pb=e[1],plan=CP[i+1].km-CP[i].km;if(!pa||!pb)return {how:"none"};
   if(hav(pa,pb)<5){SEG[i]=[[pa[0],pa[1],null],[pb[0],pb[1],null]];return {how:"same"};}
-  var r=netRoute(net,pa,pb);if(!r)return {how:"none"};
+  var r=netRoute(net,pa,pb,true);if(!r)return {how:"none"};
   var ratio=plan>0.01?r.m/1000/plan:1;
   if(!force&&!(ratio>0.4&&ratio<2.2))return {how:"ratio",ratio:ratio,m:r.m};
   SEG[i]=r.pts;return {how:"trail",ratio:ratio,m:r.m};}
@@ -2382,7 +2422,7 @@ function paintDraw(){gDraw.clearLayers();if(!mode||mode.k!=="draw")return;var i=
   setModebar("<b>"+(i+1)+"구간 다시 그리기</b> · 지도를 눌러 점을 이어요 ("+mode.steps.length+"번)",[fb,
     h("button",{text:"한 점 취소",disabled:!mode.steps.length,onclick:function(){var n=mode.steps.pop();mode.pts.splice(mode.pts.length-n,n);paintDraw();}}),
     h("button",{cls:"pri",text:"완료 → "+CP[i+1].name,onclick:finishDraw}),h("button",{text:"취소",onclick:endMode})]);}
-function legTo(from,to){if(drawFollow&&NET){var r=netRoute(NET,from,to);if(r&&r.m<hav(from,to)*4+300)return r.pts.slice(1);}return [[to[0],to[1],null]];}
+function legTo(from,to){if(drawFollow&&NET){var r=netRoute(NET,from,to,true);if(r&&r.m<hav(from,to)*4+300)return r.pts.slice(1);}return [[to[0],to[1],null]];}
 function finishDraw(){var i=mode.i,pb=segEnds(i)[1],last=mode.pts[mode.pts.length-1];var add=legTo(last,pb);push();SEG[i]=mode.pts.concat(add);HOW[i]=drawFollow&&NET?"그림(등산로)":"그림";endMode();toast((i+1)+"구간을 다시 그렸어요");}
 function onMapClick(ev){var ll=[ev.latlng.lat,ev.latlng.lng];
   if(mode.k==="addcp"){acClick(ll);return;}
