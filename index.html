@@ -197,6 +197,7 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     HP_PACE_DEF: () => HP_PACE_DEF,
     HP_SIDO: () => HP_SIDO,
     hpAltId: () => hpAltId,
+    hpAltLabel: () => hpAltLabel,
     hpB64d: () => hpB64d,
     hpB64e: () => hpB64e,
     hpBaseName: () => hpBaseName,
@@ -223,6 +224,7 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     hpGpxTrack: () => hpGpxTrack,
     hpGroup: () => hpGroup,
     hpGroupCount: () => hpGroupCount,
+    hpGroupName: () => hpGroupName,
     hpGroupState: () => hpGroupState,
     hpHM: () => hpHM,
     hpHMn: () => hpHMn,
@@ -1302,6 +1304,29 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     var tok = n.split(/\s+/)[0];
     return tok && n.length > tok.length && pn.replace(/\s/g, "").indexOf(tok) === 0 ? n.slice(tok.length).trim() : n;
   }
+  function hpGroupName(g) {
+    var its = g && g.items || [];
+    if (!its.length) return "";
+    if (its.length === 1) return its[0].n;
+    var N = its.map(function(it) {
+      return String(it.n || "").replace(/(\d+(?:-\d+)?)-[A-Z]코스/, "$1코스");
+    });
+    if (N.every(function(x) {
+      return x === N[0];
+    })) return N[0];
+    var a = N[0], i = 0;
+    while (N.every(function(x) {
+      return x.charAt(i) === a.charAt(i);
+    }) && i < a.length) i++;
+    var pre = a.slice(0, i);
+    return pre.slice(0, Math.max(pre.lastIndexOf(" "), 0)).trim() || N[0];
+  }
+  function hpAltLabel(p, it) {
+    var n = hpItemShort(p, it), m = n.match(/\d-([A-Z])코스/);
+    if (m) return m[1] + "코스";
+    m = n.match(/(\S+)코스\s*$/);
+    return m ? m[1] : n;
+  }
 
   // src/weather.ts
   function hpWxText(code) {
@@ -1875,6 +1900,7 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
   return __toCommonJS(index_exports);
 })();return __hpCore.m;}
 function hpAltId(){return __hpCore().hpAltId.apply(this,arguments);}
+function hpAltLabel(){return __hpCore().hpAltLabel.apply(this,arguments);}
 function hpB64d(){return __hpCore().hpB64d.apply(this,arguments);}
 function hpB64e(){return __hpCore().hpB64e.apply(this,arguments);}
 function hpBaseName(){return __hpCore().hpBaseName.apply(this,arguments);}
@@ -1901,6 +1927,7 @@ function hpGhErr(){return __hpCore().hpGhErr.apply(this,arguments);}
 function hpGpxTrack(){return __hpCore().hpGpxTrack.apply(this,arguments);}
 function hpGroup(){return __hpCore().hpGroup.apply(this,arguments);}
 function hpGroupCount(){return __hpCore().hpGroupCount.apply(this,arguments);}
+function hpGroupName(){return __hpCore().hpGroupName.apply(this,arguments);}
 function hpGroupState(){return __hpCore().hpGroupState.apply(this,arguments);}
 function hpHM(){return __hpCore().hpHM.apply(this,arguments);}
 function hpHMn(){return __hpCore().hpHMn.apply(this,arguments);}
