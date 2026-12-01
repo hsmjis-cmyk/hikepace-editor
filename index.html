@@ -213,7 +213,9 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     hpCourseTree: () => hpCourseTree,
     hpCover: () => hpCover,
     hpCoverage: () => hpCoverage,
+    hpCpClimbSum: () => hpCpClimbSum,
     hpCpIsTarget: () => hpCpIsTarget,
+    hpCpProfile: () => hpCpProfile,
     hpDistM: () => hpDistM,
     hpDur: () => hpDur,
     hpEleAt: () => hpEleAt,
@@ -243,6 +245,7 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     hpIvLen: () => hpIvLen,
     hpIvMerge: () => hpIvMerge,
     hpKmh: () => hpKmh,
+    hpLegGrade: () => hpLegGrade,
     hpLegMin: () => hpLegMin,
     hpLineCands: () => hpLineCands,
     hpLineCps: () => hpLineCps,
@@ -274,6 +277,7 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     hpProgFin: () => hpProgFin,
     hpPubCp: () => hpPubCp,
     hpPubHead: () => hpPubHead,
+    hpRecProfile: () => hpRecProfile,
     hpRecSegFix: () => hpRecSegFix,
     hpReplan: () => hpReplan,
     hpReverseCourse: () => hpReverseCourse,
@@ -282,6 +286,7 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     hpScaleAll: () => hpScaleAll,
     hpSegClimb: () => hpSegClimb,
     hpSegDistM: () => hpSegDistM,
+    hpSegGradeSummary: () => hpSegGradeSummary,
     hpSegKmh: () => hpSegKmh,
     hpSetSpeed: () => hpSetSpeed,
     hpShiftFrom: () => hpShiftFrom,
@@ -795,6 +800,83 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     });
     var c = hpEleClimb(t, k0, k1);
     return { k0, k1, pts, up: c.up, dn: c.dn, max: Math.round(mx), min: Math.round(mn) };
+  }
+  function hpLegGrade(up, dn, km) {
+    if (up == null || dn == null || !(km > 0)) return null;
+    var u = +up || 0, d = +dn || 0;
+    return Math.round((u >= d ? u : -d) / (km * 1e3) * 1e3) / 10;
+  }
+  function hpCpProfile(cps) {
+    if (!cps || cps.length < 3) return null;
+    var e = 0, out = [[+cps[0].km || 0, 0]];
+    for (var i = 1; i < cps.length; i++) {
+      var x = cps[i];
+      if (x.up == null || x.dn == null) return null;
+      e += (+x.up || 0) - (+x.dn || 0);
+      out.push([+x.km || 0, e]);
+    }
+    return out;
+  }
+  function hpCpClimbSum(cps) {
+    if (!cps || cps.length < 2) return null;
+    var u = 0, d = 0;
+    for (var i = 1; i < cps.length; i++) {
+      var x = cps[i];
+      if (x.up == null || x.dn == null) return null;
+      u += +x.up || 0;
+      d += +x.dn || 0;
+    }
+    return { up: Math.round(u), dn: Math.round(d) };
+  }
+  function hpSegGradeSummary(segs) {
+    var o = { up: { p: 0, a: 0, n: 0 }, dn: { p: 0, a: 0, n: 0 }, flat: { p: 0, a: 0, n: 0 } };
+    (segs || []).forEach(function(s) {
+      var g = hpLegGrade(s.ascentM, s.descentM, s.km);
+      if (g == null || !(s.plannedMin > 0) || s.actualMin == null) return;
+      var k = g >= 3 ? "up" : g <= -3 ? "dn" : "flat";
+      o[k].p += s.plannedMin;
+      o[k].a += s.actualMin;
+      o[k].n++;
+    });
+    ["up", "dn", "flat"].forEach(function(k) {
+      o[k].r = o[k].p > 0 ? Math.round(o[k].a / o[k].p * 100) : null;
+    });
+    return o;
+  }
+  function hpRecProfile(pts, bounds) {
+    if (!pts || pts.length < 2 || !pts.some(function(p) {
+      return p[2] != null;
+    })) return null;
+    var km = 0, out = [], prev = null;
+    var B = (bounds || []).map(function(t, i) {
+      return { t, i };
+    }).filter(function(x) {
+      return x.t != null;
+    });
+    pts.forEach(function(p) {
+      if (prev) km += hpDistM(prev, p) / 1e3;
+      prev = p;
+      if (p[2] == null) return;
+      var si = -1;
+      for (var j = 0; j < B.length - 1; j++) {
+        if (p[3] >= B[j].t && p[3] < B[j + 1].t) {
+          si = j;
+          break;
+        }
+      }
+      out.push([Math.round(km * 1e3) / 1e3, +p[2], si]);
+    });
+    if (out.length < 2) return null;
+    var al = out.map(function(q) {
+      return q[1];
+    });
+    out.forEach(function(q, i) {
+      var w = al.slice(Math.max(0, i - 2), i + 3).sort(function(x, y) {
+        return x - y;
+      });
+      q[1] = w[w.length >> 1];
+    });
+    return { pts: out, total: km };
   }
   function hpRecSegFix(rec) {
     if (!rec || rec.segFix || !Array.isArray(rec.segments) || !rec.segments.length) return false;
@@ -2082,7 +2164,9 @@ function hpCoursePgms(){return __hpCore().hpCoursePgms.apply(this,arguments);}
 function hpCourseTree(){return __hpCore().hpCourseTree.apply(this,arguments);}
 function hpCover(){return __hpCore().hpCover.apply(this,arguments);}
 function hpCoverage(){return __hpCore().hpCoverage.apply(this,arguments);}
+function hpCpClimbSum(){return __hpCore().hpCpClimbSum.apply(this,arguments);}
 function hpCpIsTarget(){return __hpCore().hpCpIsTarget.apply(this,arguments);}
+function hpCpProfile(){return __hpCore().hpCpProfile.apply(this,arguments);}
 function hpDistM(){return __hpCore().hpDistM.apply(this,arguments);}
 function hpDur(){return __hpCore().hpDur.apply(this,arguments);}
 function hpEleAt(){return __hpCore().hpEleAt.apply(this,arguments);}
@@ -2112,6 +2196,7 @@ function hpItems(){return __hpCore().hpItems.apply(this,arguments);}
 function hpIvLen(){return __hpCore().hpIvLen.apply(this,arguments);}
 function hpIvMerge(){return __hpCore().hpIvMerge.apply(this,arguments);}
 function hpKmh(){return __hpCore().hpKmh.apply(this,arguments);}
+function hpLegGrade(){return __hpCore().hpLegGrade.apply(this,arguments);}
 function hpLegMin(){return __hpCore().hpLegMin.apply(this,arguments);}
 function hpLineCands(){return __hpCore().hpLineCands.apply(this,arguments);}
 function hpLineCps(){return __hpCore().hpLineCps.apply(this,arguments);}
@@ -2143,6 +2228,7 @@ function hpPlanLine(){return __hpCore().hpPlanLine.apply(this,arguments);}
 function hpProgFin(){return __hpCore().hpProgFin.apply(this,arguments);}
 function hpPubCp(){return __hpCore().hpPubCp.apply(this,arguments);}
 function hpPubHead(){return __hpCore().hpPubHead.apply(this,arguments);}
+function hpRecProfile(){return __hpCore().hpRecProfile.apply(this,arguments);}
 function hpRecSegFix(){return __hpCore().hpRecSegFix.apply(this,arguments);}
 function hpReplan(){return __hpCore().hpReplan.apply(this,arguments);}
 function hpReverseCourse(){return __hpCore().hpReverseCourse.apply(this,arguments);}
@@ -2151,6 +2237,7 @@ function hpRulePlan(){return __hpCore().hpRulePlan.apply(this,arguments);}
 function hpScaleAll(){return __hpCore().hpScaleAll.apply(this,arguments);}
 function hpSegClimb(){return __hpCore().hpSegClimb.apply(this,arguments);}
 function hpSegDistM(){return __hpCore().hpSegDistM.apply(this,arguments);}
+function hpSegGradeSummary(){return __hpCore().hpSegGradeSummary.apply(this,arguments);}
 function hpSegKmh(){return __hpCore().hpSegKmh.apply(this,arguments);}
 function hpSetSpeed(){return __hpCore().hpSetSpeed.apply(this,arguments);}
 function hpShiftFrom(){return __hpCore().hpShiftFrom.apply(this,arguments);}
