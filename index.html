@@ -271,6 +271,7 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     hpProgFin: () => hpProgFin,
     hpPubCp: () => hpPubCp,
     hpPubHead: () => hpPubHead,
+    hpRecSegFix: () => hpRecSegFix,
     hpReplan: () => hpReplan,
     hpReverseCourse: () => hpReverseCourse,
     hpRuleOff: () => hpRuleOff,
@@ -288,6 +289,7 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     hpSun: () => hpSun,
     hpTargetMismatch: () => hpTargetMismatch,
     hpTgNames: () => hpTgNames,
+    hpTrackHasEle: () => hpTrackHasEle,
     hpTrackNearM: () => hpTrackNearM,
     hpWxLine: () => hpWxLine,
     hpWxSummary: () => hpWxSummary,
@@ -701,18 +703,22 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
   }
   function hpSegClimb(track, k0, k1, o) {
     o = o || {};
-    var up = 0, dn = 0, prev = null, n = 0;
+    var up = 0, dn = 0, prev = null, n = 0, miss = 0;
     (track || []).forEach(function(p) {
-      if (p[2] < k0 - 1e-6 || p[2] > k1 + 1e-6 || p[3] == null) return;
+      if (p[2] < k0 - 1e-6 || p[2] > k1 + 1e-6) return;
+      if (p[3] == null || !isFinite(p[3])) {
+        miss++;
+        return;
+      }
       n++;
       if (prev != null) {
         var d = p[3] - prev;
         if (d > 0) up += d;
         else dn -= d;
       }
-      prev = p[3];
+      prev = +p[3];
     });
-    if (n >= 2) return { up: Math.round(up), dn: Math.round(dn), src: "track" };
+    if (n >= 2 && !miss) return { up: Math.round(up), dn: Math.round(dn), src: "track" };
     var g = o.pts && o.t0 != null && o.t1 != null ? hpGpsClimb(o.pts, o.t0, o.t1) : null;
     if (g) return { up: Math.round(g.up), dn: Math.round(g.dn), src: "gps" };
     var U = o.cpUp || [], D = o.cpDn || [];
@@ -724,6 +730,40 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
       return s + (+x || 0);
     }, 0)), src: "cp" };
     return { up: null, dn: null, src: null };
+  }
+  function hpTrackHasEle(track) {
+    return !!track && track.length > 1 && track.every(function(p) {
+      return p[3] != null && isFinite(p[3]);
+    });
+  }
+  function hpRecSegFix(rec) {
+    if (!rec || rec.segFix || !Array.isArray(rec.segments) || !rec.segments.length) return false;
+    if (rec.segments.some(function(s) {
+      return (+s.ascentM || 0) > 0 || (+s.descentM || 0) > 0;
+    })) return false;
+    var pts = rec.gps && rec.gps.pts || [];
+    if (!pts.some(function(p) {
+      return p && p[2] != null;
+    }) || pts[0][3] == null) return false;
+    var t = pts[0][3], d = new Date(t), day = t - ((d.getHours() * 60 + d.getMinutes()) * 60 + d.getSeconds()) * 1e3 - d.getMilliseconds();
+    var arr = {};
+    (rec.checkpoints || []).forEach(function(c) {
+      var m = /^(\d{1,2}):(\d{2})$/.exec(String(c.actualArrive || ""));
+      if (m) arr[c.name] = day + (+m[1] * 60 + +m[2]) * 6e4;
+    });
+    var ch = false;
+    rec.segments.forEach(function(s) {
+      var t0 = arr[s.from], t1 = arr[s.to];
+      if (t0 == null || t1 == null) return;
+      if (t1 < t0) t1 += 864e5;
+      var g = hpGpsClimb(pts, t0, t1 + 59999);
+      if (!g) return;
+      s.ascentM = Math.round(g.up);
+      s.descentM = Math.round(g.dn);
+      ch = true;
+    });
+    if (ch) rec.segFix = 1;
+    return ch;
   }
 
   // src/search.ts
@@ -1533,9 +1573,10 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     function at2(k2) {
       for (var i = 1; i < tr.length; i++) if (tr[i][2] >= k2) {
         var A = tr[i - 1], B = tr[i], f2 = B[2] > A[2] ? (k2 - A[2]) / (B[2] - A[2]) : 0;
-        return [A[0] + f2 * (B[0] - A[0]), A[1] + f2 * (B[1] - A[1])];
+        return [A[0] + f2 * (B[0] - A[0]), A[1] + f2 * (B[1] - A[1]), A[3] != null && B[3] != null ? Math.round(A[3] + f2 * (B[3] - A[3])) : null];
       }
-      return [tr[tr.length - 1][0], tr[tr.length - 1][1]];
+      var Z = tr[tr.length - 1];
+      return [Z[0], Z[1], Z[3] != null ? Z[3] : null];
     }
     function tAt(k2) {
       var prev = null;
@@ -1603,12 +1644,24 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
         out[1].dn = Math.round((+orig.dn || 0) * f);
       }
     }
+    var E = hpTrackHasEle(tr), pt = function(p, k2) {
+      var r = [+(+p[0]).toFixed(6), +(+p[1]).toFixed(6), k2];
+      if (E && p[2] != null) r.push(p[2]);
+      return r;
+    };
     var t2 = [];
     tr.forEach(function(q) {
-      if (q[2] > a && q[2] < b) t2.push([q[0], q[1], +(q[2] - a).toFixed(4)]);
+      if (q[2] > a && q[2] < b) t2.push(pt([q[0], q[1], q[3]], +(q[2] - a).toFixed(4)));
     });
-    t2.unshift([+sp[0].toFixed(6), +sp[1].toFixed(6), 0]);
-    t2.push([+ep[0].toFixed(6), +ep[1].toFixed(6), +(b - a).toFixed(4)]);
+    t2.unshift(pt(sp, 0));
+    t2.push(pt(ep, +(b - a).toFixed(4)));
+    if (E) for (var oi = 1; oi < out.length; oi++) {
+      var sc = hpSegClimb(t2, +out[oi - 1].km, +out[oi].km);
+      if (sc.src === "track") {
+        out[oi].up = sc.up;
+        out[oi].dn = sc.dn;
+      }
+    }
     var res = {};
     for (var k in c) res[k] = c[k];
     res.id = o.id || c.id + "-part-" + Date.now().toString(36);
@@ -2027,6 +2080,7 @@ function hpPlanLine(){return __hpCore().hpPlanLine.apply(this,arguments);}
 function hpProgFin(){return __hpCore().hpProgFin.apply(this,arguments);}
 function hpPubCp(){return __hpCore().hpPubCp.apply(this,arguments);}
 function hpPubHead(){return __hpCore().hpPubHead.apply(this,arguments);}
+function hpRecSegFix(){return __hpCore().hpRecSegFix.apply(this,arguments);}
 function hpReplan(){return __hpCore().hpReplan.apply(this,arguments);}
 function hpReverseCourse(){return __hpCore().hpReverseCourse.apply(this,arguments);}
 function hpRuleOff(){return __hpCore().hpRuleOff.apply(this,arguments);}
@@ -2044,6 +2098,7 @@ function hpSpanMin(){return __hpCore().hpSpanMin.apply(this,arguments);}
 function hpSun(){return __hpCore().hpSun.apply(this,arguments);}
 function hpTargetMismatch(){return __hpCore().hpTargetMismatch.apply(this,arguments);}
 function hpTgNames(){return __hpCore().hpTgNames.apply(this,arguments);}
+function hpTrackHasEle(){return __hpCore().hpTrackHasEle.apply(this,arguments);}
 function hpTrackNearM(){return __hpCore().hpTrackNearM.apply(this,arguments);}
 function hpWxLine(){return __hpCore().hpWxLine.apply(this,arguments);}
 function hpWxSummary(){return __hpCore().hpWxSummary.apply(this,arguments);}
