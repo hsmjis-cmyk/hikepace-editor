@@ -221,6 +221,7 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     hpFireSeason: () => hpFireSeason,
     hpFitPace: () => hpFitPace,
     hpGhErr: () => hpGhErr,
+    hpGpsClimb: () => hpGpsClimb,
     hpGpxTrack: () => hpGpxTrack,
     hpGroup: () => hpGroup,
     hpGroupCount: () => hpGroupCount,
@@ -275,6 +276,7 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     hpRuleOff: () => hpRuleOff,
     hpRulePlan: () => hpRulePlan,
     hpScaleAll: () => hpScaleAll,
+    hpSegClimb: () => hpSegClimb,
     hpSegDistM: () => hpSegDistM,
     hpSegKmh: () => hpSegKmh,
     hpSetSpeed: () => hpSetSpeed,
@@ -671,6 +673,57 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
       if (d < best) best = d;
     }
     return best;
+  }
+  function hpGpsClimb(pts, t0, t1) {
+    var E = [];
+    (pts || []).forEach(function(p) {
+      if (p && p[2] != null && p[3] != null && p[3] >= t0 && p[3] <= t1) E.push(+p[2]);
+    });
+    if (E.length < 2) return null;
+    var S = E.map(function(_, i2) {
+      var a = E.slice(Math.max(0, i2 - 2), i2 + 3);
+      return a.reduce(function(s, x) {
+        return s + x;
+      }, 0) / a.length;
+    });
+    var up = 0, dn = 0, ref = S[0];
+    for (var i = 1; i < S.length; i++) {
+      var d = S[i] - ref;
+      if (d >= 8) {
+        up += d;
+        ref = S[i];
+      } else if (d <= -8) {
+        dn -= d;
+        ref = S[i];
+      }
+    }
+    return { up, dn };
+  }
+  function hpSegClimb(track, k0, k1, o) {
+    o = o || {};
+    var up = 0, dn = 0, prev = null, n = 0;
+    (track || []).forEach(function(p) {
+      if (p[2] < k0 - 1e-6 || p[2] > k1 + 1e-6 || p[3] == null) return;
+      n++;
+      if (prev != null) {
+        var d = p[3] - prev;
+        if (d > 0) up += d;
+        else dn -= d;
+      }
+      prev = p[3];
+    });
+    if (n >= 2) return { up: Math.round(up), dn: Math.round(dn), src: "track" };
+    var g = o.pts && o.t0 != null && o.t1 != null ? hpGpsClimb(o.pts, o.t0, o.t1) : null;
+    if (g) return { up: Math.round(g.up), dn: Math.round(g.dn), src: "gps" };
+    var U = o.cpUp || [], D = o.cpDn || [];
+    if (U.length && U.every(function(x) {
+      return x != null && isFinite(x);
+    })) return { up: Math.round(U.reduce(function(s, x) {
+      return s + +x;
+    }, 0)), dn: Math.round(D.reduce(function(s, x) {
+      return s + (+x || 0);
+    }, 0)), src: "cp" };
+    return { up: null, dn: null, src: null };
   }
 
   // src/search.ts
@@ -1924,6 +1977,7 @@ function hpFamilies(){return __hpCore().hpFamilies.apply(this,arguments);}
 function hpFireSeason(){return __hpCore().hpFireSeason.apply(this,arguments);}
 function hpFitPace(){return __hpCore().hpFitPace.apply(this,arguments);}
 function hpGhErr(){return __hpCore().hpGhErr.apply(this,arguments);}
+function hpGpsClimb(){return __hpCore().hpGpsClimb.apply(this,arguments);}
 function hpGpxTrack(){return __hpCore().hpGpxTrack.apply(this,arguments);}
 function hpGroup(){return __hpCore().hpGroup.apply(this,arguments);}
 function hpGroupCount(){return __hpCore().hpGroupCount.apply(this,arguments);}
@@ -1978,6 +2032,7 @@ function hpReverseCourse(){return __hpCore().hpReverseCourse.apply(this,argument
 function hpRuleOff(){return __hpCore().hpRuleOff.apply(this,arguments);}
 function hpRulePlan(){return __hpCore().hpRulePlan.apply(this,arguments);}
 function hpScaleAll(){return __hpCore().hpScaleAll.apply(this,arguments);}
+function hpSegClimb(){return __hpCore().hpSegClimb.apply(this,arguments);}
 function hpSegDistM(){return __hpCore().hpSegDistM.apply(this,arguments);}
 function hpSegKmh(){return __hpCore().hpSegKmh.apply(this,arguments);}
 function hpSetSpeed(){return __hpCore().hpSetSpeed.apply(this,arguments);}
