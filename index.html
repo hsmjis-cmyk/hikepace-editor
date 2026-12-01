@@ -222,12 +222,16 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     hpGhErr: () => hpGhErr,
     hpGpxTrack: () => hpGpxTrack,
     hpGroup: () => hpGroup,
+    hpGroupCount: () => hpGroupCount,
+    hpGroupState: () => hpGroupState,
     hpHM: () => hpHM,
     hpHMn: () => hpHMn,
     hpHMs: () => hpHMs,
     hpHasRule: () => hpHasRule,
     hpIsTrail: () => hpIsTrail,
     hpIsWinter: () => hpIsWinter,
+    hpItemGroups: () => hpItemGroups,
+    hpItemShort: () => hpItemShort,
     hpItemState: () => hpItemState,
     hpItems: () => hpItems,
     hpIvLen: () => hpIvLen,
@@ -261,6 +265,7 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     hpPlan: () => hpPlan,
     hpPlanCps: () => hpPlanCps,
     hpPlanLine: () => hpPlanLine,
+    hpProgFin: () => hpProgFin,
     hpPubCp: () => hpPubCp,
     hpPubHead: () => hpPubHead,
     hpReplan: () => hpReplan,
@@ -1226,6 +1231,77 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
       return { item: it, got, total: (it.t || []).length, done: got > 0 && got === (it.t || []).length, d };
     });
   }
+  function hpItemGroups(p) {
+    var out = [], at2 = {};
+    (hpItems(p) || []).forEach(function(it) {
+      var k = it.alt || it.id;
+      if (at2[k] == null) {
+        at2[k] = out.length;
+        out.push({ key: k, items: [] });
+      }
+      out[at2[k]].items.push(it);
+    });
+    return out;
+  }
+  function hpGroupState(p, done) {
+    var S = {};
+    hpItemState(p, done).forEach(function(x) {
+      S[x.item.id] = x;
+    });
+    return hpItemGroups(p).map(function(g) {
+      var st = g.items.map(function(it) {
+        return S[it.id];
+      }), fin = st.filter(function(x) {
+        return x.done;
+      }).sort(function(a, b) {
+        return a.d < b.d ? -1 : a.d > b.d ? 1 : 0;
+      }), best = st.slice().sort(function(a, b) {
+        return b.got / b.total - a.got / a.total;
+      })[0];
+      return { key: g.key, items: g.items, states: st, alt: g.items.length > 1, done: fin.length > 0, via: fin.length ? fin[0].item : null, d: fin.length ? fin[0].d : best ? best.d : "", got: fin.length ? fin[0].got : best ? best.got : 0, total: fin.length ? fin[0].total : best ? best.total : 0 };
+    });
+  }
+  function hpGroupCount(p, done) {
+    var G = hpGroupState(p, done);
+    return { n: G.filter(function(g) {
+      return g.done;
+    }).length, total: G.length };
+  }
+  function hpProgFin(p, done) {
+    done = done || {};
+    var T = p && p.targets || [];
+    if (!hpItems(p)) return T.length > 0 && T.every(function(t) {
+      return !!done[t];
+    });
+    var gd = {}, altOf = {};
+    hpGroupState(p, done).forEach(function(g) {
+      if (g.alt) {
+        g.items.forEach(function(it) {
+          altOf[it.id] = g.key;
+        });
+        gd[g.key] = g.done;
+      }
+    });
+    var holders = {};
+    (hpItems(p) || []).forEach(function(it) {
+      (it.t || []).forEach(function(t) {
+        (holders[t] = holders[t] || []).push(it);
+      });
+    });
+    return T.length > 0 && T.every(function(t) {
+      if (done[t]) return true;
+      var hs = holders[t] || [];
+      return hs.length > 0 && hs.every(function(it) {
+        return altOf[it.id] && gd[altOf[it.id]];
+      });
+    });
+  }
+  function hpItemShort(p, it) {
+    var n = String(it && it.n || ""), pn = String(p && p.n || "");
+    if (pn && n.indexOf(pn) === 0) return n.slice(pn.length).trim();
+    var tok = n.split(/\s+/)[0];
+    return tok && n.length > tok.length && pn.replace(/\s/g, "").indexOf(tok) === 0 ? n.slice(tok.length).trim() : n;
+  }
 
   // src/weather.ts
   function hpWxText(code) {
@@ -1824,12 +1900,16 @@ function hpFitPace(){return __hpCore().hpFitPace.apply(this,arguments);}
 function hpGhErr(){return __hpCore().hpGhErr.apply(this,arguments);}
 function hpGpxTrack(){return __hpCore().hpGpxTrack.apply(this,arguments);}
 function hpGroup(){return __hpCore().hpGroup.apply(this,arguments);}
+function hpGroupCount(){return __hpCore().hpGroupCount.apply(this,arguments);}
+function hpGroupState(){return __hpCore().hpGroupState.apply(this,arguments);}
 function hpHM(){return __hpCore().hpHM.apply(this,arguments);}
 function hpHMn(){return __hpCore().hpHMn.apply(this,arguments);}
 function hpHMs(){return __hpCore().hpHMs.apply(this,arguments);}
 function hpHasRule(){return __hpCore().hpHasRule.apply(this,arguments);}
 function hpIsTrail(){return __hpCore().hpIsTrail.apply(this,arguments);}
 function hpIsWinter(){return __hpCore().hpIsWinter.apply(this,arguments);}
+function hpItemGroups(){return __hpCore().hpItemGroups.apply(this,arguments);}
+function hpItemShort(){return __hpCore().hpItemShort.apply(this,arguments);}
 function hpItemState(){return __hpCore().hpItemState.apply(this,arguments);}
 function hpItems(){return __hpCore().hpItems.apply(this,arguments);}
 function hpIvLen(){return __hpCore().hpIvLen.apply(this,arguments);}
@@ -1863,6 +1943,7 @@ function hpPassTargets(){return __hpCore().hpPassTargets.apply(this,arguments);}
 function hpPlan(){return __hpCore().hpPlan.apply(this,arguments);}
 function hpPlanCps(){return __hpCore().hpPlanCps.apply(this,arguments);}
 function hpPlanLine(){return __hpCore().hpPlanLine.apply(this,arguments);}
+function hpProgFin(){return __hpCore().hpProgFin.apply(this,arguments);}
 function hpPubCp(){return __hpCore().hpPubCp.apply(this,arguments);}
 function hpPubHead(){return __hpCore().hpPubHead.apply(this,arguments);}
 function hpReplan(){return __hpCore().hpReplan.apply(this,arguments);}
