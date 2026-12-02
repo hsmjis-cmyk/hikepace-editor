@@ -225,6 +225,7 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     hpFamilies: () => hpFamilies,
     hpFireSeason: () => hpFireSeason,
     hpFitPace: () => hpFitPace,
+    hpFloorAt: () => hpFloorAt,
     hpGhErr: () => hpGhErr,
     hpGpsClimb: () => hpGpsClimb,
     hpGpxTrack: () => hpGpxTrack,
@@ -245,6 +246,7 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     hpIvLen: () => hpIvLen,
     hpIvMerge: () => hpIvMerge,
     hpKmh: () => hpKmh,
+    hpLegFloor: () => hpLegFloor,
     hpLegGrade: () => hpLegGrade,
     hpLegMin: () => hpLegMin,
     hpLineCands: () => hpLineCands,
@@ -520,6 +522,16 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     });
     return { perKm: +X[0].toFixed(1), up: +X[1].toFixed(1), dn: +X[2].toFixed(1), segments: n, rmse: +Math.sqrt(se / n).toFixed(1) };
   }
+  function hpFloorAt(raw, prev, minLeg) {
+    var at2 = Math.round(raw);
+    if (prev == null || !(minLeg > 0)) return at2;
+    var need = prev + Math.ceil(minLeg - 1e-6);
+    return at2 < need ? need : at2;
+  }
+  function hpLegFloor(km, pace, plan) {
+    if (plan && plan.floor === false) return 0;
+    return hpPace(pace).roadKm * Math.max(0, +km || 0);
+  }
 
   // src/plan.ts
   function hpPlan(cps) {
@@ -604,17 +616,19 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
       leg[i] = hpLegMin(Math.max(0, (+c.km || 0) - (+pv.km || 0)), +c.up || 0, +c.dn || 0, pace, pv.route === "fixed", c.rough, opt.winter);
       src[i] = "model";
     }
-    var t0 = hpParseHM(cps[0].arrive), T = 0, rest = 0, out = [];
+    var t0 = hpParseHM(cps[0].arrive), T = 0, rest = 0, bump = 0, prevDep = null, out = [];
     for (j = 0; j < n; j++) {
       var x = cps[j], y = {};
       for (var k in x) y[k] = x[k];
       var r0 = x.depart && j < n - 1 ? Math.max(0, hpParseHM(x.depart) - hpParseHM(x.arrive)) : 0;
       if (r0 > 600) r0 = 0;
       T += leg[j];
-      var at2 = Math.round(t0 + T + rest);
+      var raw = t0 + T + rest + bump, fl = j > 0 && floor ? p.roadKm * Math.max(0, (+x.km || 0) - (+cps[j - 1].km || 0)) : 0, at2 = j > 0 ? hpFloorAt(raw, prevDep, fl) : Math.round(raw);
+      if (at2 > Math.round(raw)) bump += at2 - Math.round(raw);
       y.arrive = hpHMs(at2);
       y.depart = r0 ? hpHMs(at2 + r0) : "";
       rest += r0;
+      prevDep = at2 + r0;
       out.push(y);
     }
     var res = {};
@@ -1414,7 +1428,7 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
         legs.push(a != null && pd != null ? Math.max(0, a - pd) : 0);
       }
     }
-    var t = mm(cps[0].arrive) || 540, out = [];
+    var t = mm(cps[0].arrive) || 540, prevDep = t, out = [];
     for (var k = 0; k < n; k++) {
       var j2 = n - 1 - k, x = cps[j2], y = {};
       for (var key in x) y[key] = x[key];
@@ -1423,19 +1437,23 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
       });
       y.km = +(tot - (+x.km || 0)).toFixed(3);
       if (k > 0) {
-        var orig = cps[j2 + 1], up = +orig.dn || 0, dn = +orig.up || 0, lk = (+orig.km || 0) - (+x.km || 0), m0 = legs[j2], f = hpModelMin(lk, +orig.up || 0, +orig.dn || 0, pace), f2 = hpModelMin(lk, up, dn, pace), m = f > 0 ? m0 * f2 / f : m0;
+        var orig = cps[j2 + 1], up = +orig.dn || 0, dn = +orig.up || 0, lk = (+orig.km || 0) - (+x.km || 0), m0 = legs[j2], f = hpModelMin(lk, +orig.up || 0, +orig.dn || 0, pace), f2 = hpModelMin(lk, up, dn, pace), fl = hpLegFloor(lk, pace, o.plan), m = Math.max(f > 0 ? m0 * f2 / f : m0, fl);
         if (orig.up != null || orig.dn != null) {
           y.up = Math.round(up);
           y.dn = Math.round(dn);
         }
         if (+orig.rough > 1) y.rough = +orig.rough;
         t += m;
+        var at2 = hpFloorAt(t, prevDep, fl);
+        if (at2 > Math.round(t)) t += at2 - Math.round(t);
       }
       y.arrive = hpHMs(t);
+      prevDep = Math.round(t);
       var r = k > 0 && k < n - 1 ? rests[j2] : 0;
       if (r) {
         t += r;
         y.depart = hpHMs(t);
+        prevDep = Math.round(t);
       }
       out.push(y);
     }
@@ -2178,6 +2196,7 @@ function hpFamTitle(){return __hpCore().hpFamTitle.apply(this,arguments);}
 function hpFamilies(){return __hpCore().hpFamilies.apply(this,arguments);}
 function hpFireSeason(){return __hpCore().hpFireSeason.apply(this,arguments);}
 function hpFitPace(){return __hpCore().hpFitPace.apply(this,arguments);}
+function hpFloorAt(){return __hpCore().hpFloorAt.apply(this,arguments);}
 function hpGhErr(){return __hpCore().hpGhErr.apply(this,arguments);}
 function hpGpsClimb(){return __hpCore().hpGpsClimb.apply(this,arguments);}
 function hpGpxTrack(){return __hpCore().hpGpxTrack.apply(this,arguments);}
@@ -2198,6 +2217,7 @@ function hpItems(){return __hpCore().hpItems.apply(this,arguments);}
 function hpIvLen(){return __hpCore().hpIvLen.apply(this,arguments);}
 function hpIvMerge(){return __hpCore().hpIvMerge.apply(this,arguments);}
 function hpKmh(){return __hpCore().hpKmh.apply(this,arguments);}
+function hpLegFloor(){return __hpCore().hpLegFloor.apply(this,arguments);}
 function hpLegGrade(){return __hpCore().hpLegGrade.apply(this,arguments);}
 function hpLegMin(){return __hpCore().hpLegMin.apply(this,arguments);}
 function hpLineCands(){return __hpCore().hpLineCands.apply(this,arguments);}
