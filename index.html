@@ -570,7 +570,7 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     opt = opt || {};
     var cps = o.checkpoints || [], n = cps.length;
     if (n < 2 || !hpHasRule(o)) return null;
-    var p = hpPace(pace), split = o.plan && o.plan.split || "ele", leg = [], src = [], a = 0, i, j;
+    var p = hpPace(pace), split = o.plan && o.plan.split || "ele", floor = !(o.plan && o.plan.floor === false), leg = [], src = [], a = 0, i, j;
     for (i = 0; i < n; i++) {
       leg.push(0);
       src.push("");
@@ -592,7 +592,9 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
       }, 0);
       var len = (+cps[b].km || 0) - (+cps[a].km || 0), tot = f.min * f.r * (f.km && len > 0 ? len / f.km : 1);
       seg.forEach(function(s, k2) {
-        leg[s.i] = tot * W[k2] / sw;
+        var lg = tot * W[k2] / sw;
+        if (floor) lg = Math.max(lg, p.roadKm * s.km);
+        leg[s.i] = lg;
         src[s.i] = "off";
       });
       a = b;
