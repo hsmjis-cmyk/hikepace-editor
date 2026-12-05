@@ -224,7 +224,6 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     hpFamTitle: () => hpFamTitle,
     hpFamilies: () => hpFamilies,
     hpFireSeason: () => hpFireSeason,
-    hpFitPace: () => hpFitPace,
     hpFloorAt: () => hpFloorAt,
     hpGhErr: () => hpGhErr,
     hpGpsClimb: () => hpGpsClimb,
@@ -488,40 +487,6 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     res.plan = { pace: hpPace(pace), at: Date.now() };
     if (opt.winter) res.plan.winter = true;
     return res;
-  }
-  function hpFitPace(legs) {
-    var L = (legs || []).filter(function(x) {
-      return x.km >= 0.3 && x.min > 0;
-    }), n = L.length;
-    if (n < 10) return null;
-    var A = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], B = [0, 0, 0];
-    L.forEach(function(x) {
-      var v = [x.km, (x.up || 0) / 100, (x.dn || 0) / 100];
-      for (var i = 0; i < 3; i++) {
-        B[i] += v[i] * x.min;
-        for (var j = 0; j < 3; j++) A[i][j] += v[i] * v[j];
-      }
-    });
-    function det(m) {
-      return m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
-    }
-    var D = det(A);
-    if (!isFinite(D) || Math.abs(D) < 1e-6) return null;
-    var X = [];
-    for (var c = 0; c < 3; c++) {
-      var M = A.map(function(r) {
-        return r.slice();
-      });
-      for (var r2 = 0; r2 < 3; r2++) M[r2][c] = B[r2];
-      X.push(det(M) / D);
-    }
-    if (!(X[0] >= 6 && X[0] <= 20 && X[1] >= 2 && X[1] <= 20 && X[2] >= 0 && X[2] <= 10)) return null;
-    var se = 0;
-    L.forEach(function(x) {
-      var e = X[0] * x.km + X[1] * (x.up || 0) / 100 + X[2] * (x.dn || 0) / 100 - x.min;
-      se += e * e;
-    });
-    return { perKm: +X[0].toFixed(1), up: +X[1].toFixed(1), dn: +X[2].toFixed(1), segments: n, rmse: +Math.sqrt(se / n).toFixed(1) };
   }
   function hpFloorAt(raw, prev, minLeg) {
     var at2 = Math.round(raw);
@@ -2229,7 +2194,6 @@ function hpEleProfile(){return __hpCore().hpEleProfile.apply(this,arguments);}
 function hpFamTitle(){return __hpCore().hpFamTitle.apply(this,arguments);}
 function hpFamilies(){return __hpCore().hpFamilies.apply(this,arguments);}
 function hpFireSeason(){return __hpCore().hpFireSeason.apply(this,arguments);}
-function hpFitPace(){return __hpCore().hpFitPace.apply(this,arguments);}
 function hpFloorAt(){return __hpCore().hpFloorAt.apply(this,arguments);}
 function hpGhErr(){return __hpCore().hpGhErr.apply(this,arguments);}
 function hpGpsClimb(){return __hpCore().hpGpsClimb.apply(this,arguments);}
@@ -2452,7 +2416,6 @@ function ovpT(){return window.__ovpTimeout||OVP_T;}
 function overpass(q){return hpOverpass(q,{timeout:ovpT(),now:function(x){OVP_NOW=x;}});}
 function boxIn(b,B){return !!(b&&B&&b[0]>=B[0]&&b[1]>=B[1]&&b[2]<=B[2]&&b[3]<=B[3]);}
 // 산길 우선 길찾기: 산길(path·footway·track·steps·bridleway)이 아닌 길(도로)은 4배 먼 길로 친다
-function osmFactor(t){return hpOsmFactor(t);}
 var NET_LOADING_BOX=null;
 function ensureNet(extraPts){
   var b=courseBox(0.012);if(extraPts)extraPts.forEach(function(p){if(!b)b=[p[0]-0.012,p[1]-0.012,p[0]+0.012,p[1]+0.012];else{b[0]=Math.min(b[0],p[0]-0.012);b[1]=Math.min(b[1],p[1]-0.012);b[2]=Math.max(b[2],p[0]+0.012);b[3]=Math.max(b[3],p[1]+0.012);}});
@@ -2620,21 +2583,17 @@ var curLayer=null,startLayer=ls("ce.layer")||"지형 (OpenTopoMap)";
 // 네이버 지도 배경: Leaflet 아래에 네이버 지도를 깔고 위치·줌을 맞춰 움직인다 (둘 다 웹 메르카토르)
 var NAVER_TYPES={"네이버 일반":"NORMAL","네이버 위성":"HYBRID","네이버 지형":"TERRAIN"},nmap=null,naverOn=false,naverJs=null;
 Object.keys(NAVER_TYPES).forEach(function(k){LAYERS[k]=null;});
-var naverTried={};
 function naverReset(){nmap=null;naverJs=null;try{delete window.naver;}catch(e){window.naver=undefined;}var el=$("nmap");el.innerHTML="";el.removeAttribute("style");$("nbox").style.display="none";
   [].slice.call(document.scripts).forEach(function(sc){if(/oapi\.map\.naver\.com/.test(sc.src))sc.remove();});}
-function naverAuthFail(param){
-  // 새 키(ncpKeyId)로 실패하면 옛 방식(ncpClientId)으로 한 번 더, 그래도 실패하면 안내하고 다른 지도로
-  var other=param==="ncpKeyId"?"ncpClientId":"ncpKeyId";naverReset();
-  if(!naverTried[other]){naverTried[other]=1;ls("ce.naverParam",other);if(NAVER_TYPES[curLayer])setLayer(curLayer);return;}
-  naverTried={};ls("ce.naverParam","");setLayer("지형 (OpenTopoMap)");
-  showNaverErr();}
+function naverAuthFail(){
+  // 인증 실패: 안내하고 다른 지도로 (v1.11: 옛 방식 ncpClientId 로 다시 시도하던 것은 없앰 — 지금 키는 ncpKeyId)
+  naverReset();setLayer("지형 (OpenTopoMap)");showNaverErr();}
 function showNaverErr(){var mb=$("modebar");setModebar("<b>네이버 지도 인증 실패</b><br>네이버 클라우드 → Maps → Application → 변경 → Web 서비스 URL에 <b>"+location.origin+"</b> 가 있는지,<br>Client ID가 앱 설정과 같은지 확인하세요. 저장 후 반영까지 몇 분 걸릴 수 있어요.",
   [h("button",{text:"Client ID 다시 넣기",onclick:function(){var k=(prompt("네이버 지도 Client ID",ls("ce.naverKey")||"")||"").trim();if(k){ls("ce.naverKey",k);setModebar(null);setLayer("네이버 일반");}}}),
    h("button",{text:"다시 시도",onclick:function(){setModebar(null);setLayer("네이버 일반");}}),h("button",{text:"닫기",onclick:function(){setModebar(null);}})]);}
-function loadNaverJs(key){if(naverJs)return naverJs;var param=ls("ce.naverParam")||"ncpKeyId";naverTried[param]=1;
-  window.navermap_authFailure=function(){naverAuthFail(param);};
-  naverJs=new Promise(function(res,rej){var sc=document.createElement("script");sc.src="https://oapi.map.naver.com/openapi/v3/maps.js?"+param+"="+encodeURIComponent(key);
+function loadNaverJs(key){if(naverJs)return naverJs;
+  window.navermap_authFailure=function(){naverAuthFail();};
+  naverJs=new Promise(function(res,rej){var sc=document.createElement("script");sc.src="https://oapi.map.naver.com/openapi/v3/maps.js?ncpKeyId="+encodeURIComponent(key);
     sc.onload=function(){setTimeout(function(){if(window.naver&&naver.maps&&naver.maps.Map)res();else rej(new Error("네이버 지도를 불러오지 못했어요"));},300);};
     sc.onerror=function(){naverJs=null;rej(new Error("네이버 지도 스크립트를 불러오지 못했어요 (인터넷 확인)"));};document.head.appendChild(sc);});
   return naverJs;}
@@ -3038,7 +2997,7 @@ function beforeSave(){if(!META)return Promise.resolve();
 function setPace(p,quiet){PACE=hpPace(p);ls("ce.pace",JSON.stringify(PACE));if(!quiet)renderPanels();}
 function loadPace(){if(APP||!TOKEN)return Promise.resolve();return ghGetJson(PACE_PATH).then(function(r){if(r.missing){PACE_FILE=null;PACE_SHA=null;return;}PACE_FILE=r.data;PACE_SHA=r.sha;setPace(r.data);}).catch(function(){});}
 function paceObj(){var old=PACE_FILE||{},hist=(old.history||[]).slice(-19),p=hpPace(PACE);hist.push({at:Date.now(),perKm:p.perKm,up:p.up,dn:p.dn,roadKm:p.roadKm,margin:p.margin});
-  var o={format:"hikepace-pace",version:1,updatedAt:Date.now(),perKm:p.perKm,up:p.up,dn:p.dn,roadKm:p.roadKm,margin:p.margin,history:hist};if(old.fit)o.fit=old.fit;return o;}
+  var o={format:"hikepace-pace",version:1,updatedAt:Date.now(),perKm:p.perKm,up:p.up,dn:p.dn,roadKm:p.roadKm,margin:p.margin,history:hist};return o;}
 function savePace(){if(APP){appPost({type:"ce-pace",pace:hpPace(PACE)});toast("앱에 내 페이스를 저장했어요");return Promise.resolve();}
   if(!TOKEN){toast("저장소 탭에서 토큰을 먼저 넣으세요");return Promise.resolve();}
   var o=paceObj();return gh("GET",PACE_PATH).then(function(r){return ghPutJson(PACE_PATH,o,"코스 편집기: 내 페이스",r.ok&&r.j?r.j.sha:null);}).then(function(sha){PACE_FILE=o;PACE_SHA=sha;toast("내 페이스를 저장소에 저장했어요 · 앱은 다음 동기화 때 받아요",6000);renderPanels();})
