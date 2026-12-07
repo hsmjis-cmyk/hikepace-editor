@@ -2790,7 +2790,7 @@ function followStats(){var m=0,m0=0,kp=0,off=0;Object.keys(FOLLOW.res).forEach(f
 function followBar(){if(!FOLLOW)return;var S=followStats(),pct=S.m0>0?Math.round((S.m/S.m0-1)*100):0,nc=Object.keys(FOLLOW.cps).length;
   var sel=h("select",{id:"followW",title:"그린 선에서 이만큼 안의 길만 써요"},[20,40,80].map(function(w){return h("option",{value:String(w),text:"폭 "+w+"m"});}));sel.value=String(FOLLOW.W);
   sel.onchange=function(){ls("ce.followW",sel.value);followRun(FOLLOW.list);};
-  setModebar("<b>그린 경로 따라 붙이기 미리 보기</b> · <span style='color:#1D9E75'>■</span> 등산로에 붙음 · <span style='color:#E8590C'>■</span> 길이 없어 그대로 · 길이 "+(S.m0/1000).toFixed(2)+" → "+(S.m/1000).toFixed(2)+"km ("+(pct>=0?"+":"")+pct+"%) · 가장 많이 옮겨진 곳 "+S.off+"m"+(S.kp>=1?" · 그대로 "+(S.kp/1000).toFixed(2)+"km":"")+(nc?" · 지점 "+nc+"곳 길 위로":""),
+  setModebar("<b>그린 경로 따라 붙이기 미리 보기</b> · <span style='color:#1D9E75'>■</span> 등산로에 붙음 · <span style='color:#E8590C'>■</span> 길이 없어 그대로 · 길이 "+(S.m0/1000).toFixed(2)+" → "+(S.m/1000).toFixed(2)+"km ("+(pct>=0?"+":"")+pct+"%) · 가장 많이 옮겨진 곳 "+S.off+"m"+(S.kp>=1?" · 그대로 "+(S.kp/1000).toFixed(2)+"km":"")+(nc?" · 지점 "+nc+"곳 길 위로":"")+" · <span class='msg'>Enter 적용 · W 폭 · Esc 취소</span>",
     [sel,h("button",{cls:"pri",id:"followOk",text:"적용",onclick:followApply}),h("button",{id:"followNo",text:"취소",onclick:function(){FOLLOW=null;endMode();}})]);}
 function followApply(){if(!FOLLOW)return;var F=FOLLOW;push();
   Object.keys(F.cps).forEach(function(j){var p=F.cps[j];CP[j].lat=r6(p[0]);CP[j].lon=r6(p[1]);});
@@ -3843,6 +3843,9 @@ var KEYS=[
  {k:"1~4",g:"경로",l:"점 편집: 이동·추가·삭제·범위 삭제 (구간·지점을 고른 뒤)",info:1},
  {k:"-",g:"경로",l:"점 줄이기 (고를 거리 목록 열기)",b:"#tolSel",fn:function(){var t=$("tolSel");if(!t||!t.offsetParent)return keyNo("구간을 먼저 고르세요");t.focus();try{t.showPicker();}catch(e){}}},
  {k:"D",g:"경로",l:"고른 구간 다시 그리기",b:"=다시 그리기"},{k:"M",g:"경로",l:"고른 구간 등산로에 맞추기",b:"=등산로에 맞추기"},
+ {k:"Shift+M",g:"경로",l:"그린 경로 따라 등산로에 붙이기 (고른 구간 · 안 골랐으면 코스 전체)",b:"=경로 따라 붙이기",fn:function(){if(!META)return keyNo("코스를 먼저 여세요");var b=keyBtn("=경로 따라 붙이기");if(b&&b.offsetParent&&!b.disabled)return b.click();followAll();}},
+ {k:"Enter",g:"경로",m:"follow",l:"따라 붙이기 미리 보기 적용",b:"#followOk"},
+ {k:"W",g:"경로",m:"follow",l:"따라 붙이기 폭 바꾸기 (20 → 40 → 80m)",fn:function(){var t=$("followW");if(!t||!FOLLOW)return keyNo("따라 붙이기 미리 보기에서 써요");var o=["20","40","80"],v=o[(o.indexOf(t.value)+1)%3];t.value=v;t.onchange();toast("폭 "+v+"m");}},
  {k:"G",g:"GPX",l:"다음 차이 곳 보기 (GPX 탭 목록 차례로)",fn:function(){gaNext();}},{k:"Shift+G",g:"GPX",l:"두 점 찍어 그 사이만 GPX로",b:"=두 점 찍어 그 사이만 GPX로",fn:function(){startGpxRange();}},
  {k:"Alt+끌기",g:"GPX",l:"점을 놓을 때 GPX 에 안 붙게",info:1},
  {k:"R",g:"계산",l:"시각 다시 계산 (공식 시간 규칙 코스는 규칙으로)",b:"=고도로 시각 다시 계산",fn:function(){if(!META)return keyNo("코스를 먼저 여세요");if(hasRule()){applyRule();renderPanels();return;}var b=keyBtn("=고도로 시각 다시 계산");if(b&&!b.disabled)b.click();else keyNo();}},
@@ -3887,7 +3890,8 @@ document.addEventListener("keydown",function(e){var tag=(e.target.tagName||"").t
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="z"){e.preventDefault();if(e.shiftKey)redo();else undo();return;}
   if(e.key==="Backspace"&&mode&&mode.k==="draw"&&mode.steps.length){var n=mode.steps.pop();mode.pts.splice(mode.pts.length-n,n);paintDraw();return;}
   for(var q=0;q<KEYS.length;q++){var x=KEYS[q];if(x.info||!keyMatch(e,x.k))continue;
-    if(mode&&!/^(Ctrl|\?)/.test(x.k)&&x.k!=="F")return; // 모드 중에는 저장·되돌리기·카드·보기만
+    if(x.m&&!(mode&&mode.k===x.m))continue; // 그 모드에서만 쓰는 키
+    if(mode&&!x.m&&!/^(Ctrl|\?)/.test(x.k)&&x.k!=="F")return; // 모드 중에는 저장·되돌리기·카드·보기·그 모드 키만
     if(x.k==="Delete"&&mode)return;e.preventDefault();keyRun(x);return;}
   if(e.altKey)keysOn(true);});
 keyWatch();
