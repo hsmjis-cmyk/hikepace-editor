@@ -226,6 +226,7 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     hpFireSeason: () => hpFireSeason,
     hpFloorAt: () => hpFloorAt,
     hpGhErr: () => hpGhErr,
+    hpGpsClean: () => hpGpsClean,
     hpGpsClimb: () => hpGpsClimb,
     hpGpxTrack: () => hpGpxTrack,
     hpGroup: () => hpGroup,
@@ -925,6 +926,43 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     });
     if (ch) rec.segFix = 1;
     return ch;
+  }
+  function hpGpsClean(pts, o) {
+    o = o || {};
+    if (!pts || pts.length < 3) return pts ? pts.slice() : [];
+    var cap = o.cap || 2.2, R = o.r || 20, n = pts.length, out = [pts[0]], i = 1, drop = 0;
+    while (i < n) {
+      var a = out[out.length - 1], b = pts[i];
+      if (i < n - 1 && hpDistM(a, b) > R) {
+        var hit = -1;
+        for (var m = i + 1; m < Math.min(n, i + 7); m++) {
+          var c = pts[m];
+          if (a[3] != null && c[3] != null && c[3] - a[3] > 15e4) break;
+          var mo = 0, path = 0, prev = a;
+          for (var q = i; q < m; q++) {
+            var dq = hpSegDistM(pts[q], a, c);
+            if (dq > mo) mo = dq;
+            path += hpDistM(prev, pts[q]);
+            prev = pts[q];
+          }
+          path += hpDistM(prev, c);
+          if (hpSegDistM(c, a, c) > R) continue;
+          var dac = hpDistM(a, c), dt = a[3] != null && c[3] != null ? (c[3] - a[3]) / 1e3 : 0;
+          if (mo > R && path > 2 * dac + R && (dt <= 0 || (path - dac) / dt > cap)) {
+            hit = m;
+            break;
+          }
+        }
+        if (hit > 0) {
+          drop += hit - i;
+          i = hit;
+          continue;
+        }
+      }
+      out.push(b);
+      i++;
+    }
+    return out;
   }
 
   // src/search.ts
@@ -2507,6 +2545,7 @@ function hpFamilies(){return __hpCore().hpFamilies.apply(this,arguments);}
 function hpFireSeason(){return __hpCore().hpFireSeason.apply(this,arguments);}
 function hpFloorAt(){return __hpCore().hpFloorAt.apply(this,arguments);}
 function hpGhErr(){return __hpCore().hpGhErr.apply(this,arguments);}
+function hpGpsClean(){return __hpCore().hpGpsClean.apply(this,arguments);}
 function hpGpsClimb(){return __hpCore().hpGpsClimb.apply(this,arguments);}
 function hpGpxTrack(){return __hpCore().hpGpxTrack.apply(this,arguments);}
 function hpGroup(){return __hpCore().hpGroup.apply(this,arguments);}
@@ -2703,7 +2742,7 @@ function openText(text,name){
       renderPanels();return;}
     var o=JSON.parse(text);
     if(o&&o.format==="hikepace-catalog"){setCatalog(o,null);toast("산 목록 불러옴 (로컬 파일 · 올리려면 저장소 연결 필요)");return;}
-    if(o&&o.format==="hikepace-record"&&o.gps&&o.gps.pts){GPX={name:(o.courseName||"기록")+" "+(o.date||""),pts:o.gps.pts.map(function(p){return [p[0],p[1],p[2]];}),wpts:[]};drawGpx();
+    if(o&&o.format==="hikepace-record"&&o.gps&&o.gps.pts){GPX={name:(o.courseName||"기록")+" "+(o.date||""),pts:hpGpsClean(o.gps.pts).map(function(p){return [p[0],p[1],p[2]];}),wpts:[]};drawGpx();
       toast("산행 기록의 GPS를 참고 경로로 불러왔어요");showTab("gpx");renderPanels();return;}
     if(dirty&&!confirm("저장 안 한 변경이 있어요. 버리고 새로 열까요?"))return;
     loadCourse(o,name||"파일");
