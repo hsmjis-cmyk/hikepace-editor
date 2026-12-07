@@ -258,7 +258,9 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     hpModelMin: () => hpModelMin,
     hpMoveTargetInCourse: () => hpMoveTargetInCourse,
     hpNearTargets: () => hpNearTargets,
+    hpNetFollow: () => hpNetFollow,
     hpNetFromOsm: () => hpNetFromOsm,
+    hpNetNearest: () => hpNetNearest,
     hpNetQuery: () => hpNetQuery,
     hpNetRoute: () => hpNetRoute,
     hpNorm: () => hpNorm,
@@ -1940,6 +1942,215 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     });
     return { c, e, F, ways, bad };
   }
+  function hpFollowRes(line, step) {
+    var o = [[line[0][0], line[0][1], 0]], s = 0;
+    for (var i = 1; i < line.length; i++) {
+      var a = line[i - 1], b = line[i], d = hpDistM(a, b);
+      if (d <= 0) continue;
+      var t0 = step - s % step;
+      for (var t = t0; t < d; t += step) o.push([a[0] + (b[0] - a[0]) * t / d, a[1] + (b[1] - a[1]) * t / d, s + t]);
+      s += d;
+    }
+    var L = line[line.length - 1];
+    o.push([L[0], L[1], s]);
+    return o;
+  }
+  function hpNetNearest(net, p, R) {
+    var RAD = Math.PI / 180, M = 111320, cl = Math.cos(p[0] * RAD), best = null;
+    var dlat = R / M, dlon = R / (M * cl);
+    for (var u = 0; u < net.n; u++) {
+      if (Math.abs(net.lat[u] - p[0]) > dlat * 4 || Math.abs(net.lon[u] - p[1]) > dlon * 4) continue;
+      for (var k = net.off[u]; k < net.off[u + 1]; k++) {
+        var v = net.nb[k];
+        if (v < u) continue;
+        var ax = (net.lon[u] - p[1]) * M * cl, ay = (net.lat[u] - p[0]) * M, bx = (net.lon[v] - p[1]) * M * cl, by = (net.lat[v] - p[0]) * M;
+        var dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy, t = L2 > 0 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2)) : 0, x = ax + t * dx, y = ay + t * dy, d = Math.sqrt(x * x + y * y);
+        if (d <= R && (!best || d < best.d)) best = { d, ll: [net.lat[u] + t * (net.lat[v] - net.lat[u]), net.lon[u] + t * (net.lon[v] - net.lon[u])] };
+      }
+    }
+    return best;
+  }
+  function hpNetFollow(net, line, o) {
+    o = o || {};
+    var W = +o.w || 40, STEP = 20, GAP = +o.gap || 200, RAD = Math.PI / 180, M = 111320;
+    if (!line || line.length < 2) return null;
+    var R = hpFollowRes(line, STEP), m0 = R[R.length - 1][2], cl = Math.cos(R[0][0] * RAD);
+    var cell = W, grid = {}, key = function(la2, lo2) {
+      return Math.floor(la2 * M / cell) + ":" + Math.floor(lo2 * M * cl / cell);
+    };
+    R.forEach(function(p, i2) {
+      var k = key(p[0], p[1]);
+      (grid[k] = grid[k] || []).push(i2);
+    });
+    var dN = new Float64Array(net.n).fill(Infinity), sN = new Int32Array(net.n).fill(-1);
+    var la0 = Infinity, la1 = -Infinity, lo0 = Infinity, lo1 = -Infinity;
+    R.forEach(function(p) {
+      la0 = Math.min(la0, p[0]);
+      la1 = Math.max(la1, p[0]);
+      lo0 = Math.min(lo0, p[1]);
+      lo1 = Math.max(lo1, p[1]);
+    });
+    var mla = (W + STEP) / M, mlo = (W + STEP) / (M * cl);
+    for (var u = 0; u < net.n; u++) {
+      var la = net.lat[u], lo = net.lon[u];
+      if (la < la0 - mla || la > la1 + mla || lo < lo0 - mlo || lo > lo1 + mlo) continue;
+      var gy = Math.floor(la * M / cell), gx = Math.floor(lo * M * cl / cell);
+      for (var a = -2; a <= 2; a++) for (var b = -2; b <= 2; b++) {
+        var L = grid[gy + a + ":" + (gx + b)];
+        if (!L) continue;
+        for (var q = 0; q < L.length; q++) {
+          var P = R[L[q]], dy = (la - P[0]) * M, dx = (lo - P[1]) * M * cl, d = Math.sqrt(dx * dx + dy * dy);
+          if (d < dN[u]) {
+            dN[u] = d;
+            sN[u] = L[q];
+          }
+        }
+      }
+    }
+    var okN = function(u2) {
+      return dN[u2] <= W;
+    };
+    var near = function(i2) {
+      var P2 = R[i2], best = -1, bd = Infinity, gy2 = Math.floor(P2[0] * M / cell), gx2 = Math.floor(P2[1] * M * cl / cell);
+      for (var u2 = 0; u2 < net.n; u2++) {
+        if (!okN(u2)) continue;
+        var dy2 = (net.lat[u2] - P2[0]) * M, dx2 = (net.lon[u2] - P2[1]) * M * cl, d2 = Math.sqrt(dx2 * dx2 + dy2 * dy2);
+        if (d2 < bd && d2 <= W) {
+          bd = d2;
+          best = u2;
+        }
+      }
+      return best;
+    };
+    var anchors = [], nStep = Math.max(1, Math.round(GAP / STEP));
+    for (var i = 0; i < R.length; i += nStep) {
+      var nd = near(i);
+      if (nd >= 0) anchors.push({ i, u: nd });
+    }
+    var lastI = R.length - 1;
+    if (!anchors.length || anchors[anchors.length - 1].i !== lastI) {
+      var nl = near(lastI);
+      if (nl >= 0) anchors.push({ i: lastI, u: nl });
+    }
+    function route(A3, B3) {
+      if (A3.u === B3.u) return [A3.u];
+      var lo2 = Math.max(0, A3.i - nStep), hi2 = Math.min(lastI, B3.i + nStep), dist = {}, prev = {}, heap = [];
+      var push2 = function(d3, u3) {
+        heap.push([d3, u3]);
+        var k2 = heap.length - 1;
+        while (k2 > 0) {
+          var p = k2 - 1 >> 1;
+          if (heap[p][0] <= heap[k2][0]) break;
+          var t2 = heap[p];
+          heap[p] = heap[k2];
+          heap[k2] = t2;
+          k2 = p;
+        }
+      };
+      var pop2 = function() {
+        var top = heap[0], last = heap.pop();
+        if (heap.length) {
+          heap[0] = last;
+          var k2 = 0;
+          for (; ; ) {
+            var l = 2 * k2 + 1, r = l + 1, m2 = k2;
+            if (l < heap.length && heap[l][0] < heap[m2][0]) m2 = l;
+            if (r < heap.length && heap[r][0] < heap[m2][0]) m2 = r;
+            if (m2 === k2) break;
+            var t2 = heap[m2];
+            heap[m2] = heap[k2];
+            heap[k2] = t2;
+            k2 = m2;
+          }
+        }
+        return top;
+      };
+      dist[A3.u] = 0;
+      push2(0, A3.u);
+      while (heap.length) {
+        var t = pop2(), d2 = t[0], x = t[1];
+        if (d2 > dist[x]) continue;
+        if (x === B3.u) break;
+        for (var k = net.off[x]; k < net.off[x + 1]; k++) {
+          var v = net.nb[k];
+          if (!okN(v) || sN[v] < lo2 || sN[v] > hi2) continue;
+          var f = (dN[x] + dN[v]) / 2 / W, nd2 = d2 + net.w[k] * (1 + 3 * f * f);
+          if (dist[v] == null || nd2 < dist[v]) {
+            dist[v] = nd2;
+            prev[v] = x;
+            push2(nd2, v);
+          }
+        }
+      }
+      if (dist[B3.u] == null) return null;
+      var path = [], y = B3.u;
+      while (y !== A3.u) {
+        path.push(y);
+        y = prev[y];
+      }
+      path.push(A3.u);
+      return path.reverse();
+    }
+    var pieces = [], addP = function(on, pts2) {
+      if (pts2.length < 1) return;
+      var lp = pieces[pieces.length - 1];
+      if (lp && lp.on === on) lp.pts = lp.pts.concat(lp.pts.length && pts2.length && hpDistM(lp.pts[lp.pts.length - 1], pts2[0]) < 0.5 ? pts2.slice(1) : pts2);
+      else {
+        if (lp && lp.pts.length) pts2 = [lp.pts[lp.pts.length - 1]].concat(pts2);
+        pieces.push({ on, pts: pts2 });
+      }
+    };
+    var raw = function(i0, i1) {
+      var o2 = [];
+      for (var j = i0; j <= i1; j++) o2.push([R[j][0], R[j][1], null]);
+      return o2;
+    };
+    var ll = function(u4) {
+      return [net.lat[u4], net.lon[u4], null];
+    };
+    if (!anchors.length) {
+      addP(false, raw(0, lastI));
+    } else {
+      var A0 = anchors[0];
+      if (A0.i > nStep) addP(false, raw(0, A0.i));
+      addP(true, [[R[0][0], R[0][1], null]].concat(A0.i > nStep ? [] : []).concat([ll(A0.u)]));
+      for (var z = 1; z < anchors.length; z++) {
+        var A = anchors[z - 1], B = anchors[z], pth = route(A, B), segLen = R[B.i][2] - R[A.i][2];
+        var pl = 0;
+        if (pth) for (var y2 = 1; y2 < pth.length; y2++) pl += hpDistM(ll(pth[y2 - 1]), ll(pth[y2]));
+        if (pth && pl <= segLen * 2.5 + 2 * W) addP(true, pth.map(ll));
+        else addP(false, [ll(A.u)].concat(raw(A.i, B.i)).concat([ll(B.u)]));
+      }
+      var Z = anchors[anchors.length - 1];
+      if (lastI - Z.i > nStep) addP(false, raw(Z.i, lastI));
+      else addP(true, [ll(Z.u), [R[lastI][0], R[lastI][1], null]]);
+    }
+    var pts = [];
+    pieces.forEach(function(pc) {
+      pc.pts.forEach(function(p) {
+        if (!pts.length || hpDistM(pts[pts.length - 1], p) > 0.5) pts.push([p[0], p[1], null]);
+      });
+    });
+    pts[0] = [line[0][0], line[0][1], null];
+    pts[pts.length - 1] = [line[line.length - 1][0], line[line.length - 1][1], null];
+    var m = 0;
+    for (var e = 1; e < pts.length; e++) m += hpDistM(pts[e - 1], pts[e]);
+    var keepM = 0;
+    pieces.forEach(function(pc) {
+      if (!pc.on) for (var e2 = 1; e2 < pc.pts.length; e2++) keepM += hpDistM(pc.pts[e2 - 1], pc.pts[e2]);
+    });
+    var maxOff = 0;
+    for (var r2 = 0; r2 < R.length; r2 += 2) {
+      var bd2 = Infinity;
+      for (var e3 = 1; e3 < pts.length; e3++) {
+        var A2 = pts[e3 - 1], B2 = pts[e3];
+        var ax = (A2[1] - R[r2][1]) * M * cl, ay = (A2[0] - R[r2][0]) * M, bx = (B2[1] - R[r2][1]) * M * cl, by = (B2[0] - R[r2][0]) * M, dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy, tt = L2 > 0 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2)) : 0, xx = ax + tt * dx, yy = ay + tt * dy, dd = Math.sqrt(xx * xx + yy * yy);
+        if (dd < bd2) bd2 = dd;
+      }
+      if (bd2 > maxOff) maxOff = bd2;
+    }
+    return { pts, pieces, m, m0, keepM, maxOff: Math.round(maxOff) };
+  }
 
   // src/io.ts
   function hpParseGpx(text) {
@@ -2267,7 +2478,9 @@ function hpMatch(){return __hpCore().hpMatch.apply(this,arguments);}
 function hpModelMin(){return __hpCore().hpModelMin.apply(this,arguments);}
 function hpMoveTargetInCourse(){return __hpCore().hpMoveTargetInCourse.apply(this,arguments);}
 function hpNearTargets(){return __hpCore().hpNearTargets.apply(this,arguments);}
+function hpNetFollow(){return __hpCore().hpNetFollow.apply(this,arguments);}
 function hpNetFromOsm(){return __hpCore().hpNetFromOsm.apply(this,arguments);}
+function hpNetNearest(){return __hpCore().hpNetNearest.apply(this,arguments);}
 function hpNetQuery(){return __hpCore().hpNetQuery.apply(this,arguments);}
 function hpNetRoute(){return __hpCore().hpNetRoute.apply(this,arguments);}
 function hpNorm(){return __hpCore().hpNorm.apply(this,arguments);}
@@ -2496,6 +2709,33 @@ function alignSeg(i,net,force){
   if(!force&&!(ratio>0.4&&ratio<2.2))return {how:"ratio",ratio:ratio,m:r.m};
   SEG[i]=r.pts;return {how:"trail",ratio:ratio,m:r.m};}
 
+// v1.15 (2026-12-07 사용자 선택 1~5): '그린 경로 따라 등산로에 붙이기' — 계산은 공통 코어 hpNetFollow(앱 '지도 편집'도 같은 파일)
+// 그린 선에서 폭(20/40/80m, 기본 40) 안의 길만 따라 다시 그림 · 미리 보기(초록 = 등산로에 붙음, 주황 = 길이 없어 그대로) 후 적용 · 사이 지점은 새 길 위로(인증 지점·고정 구간 앞뒤는 그대로)
+var FOLLOW=null;
+function followW(){var w=+ls("ce.followW");return w===20||w===80?w:40;}
+function followAll(){if(!META)return;var l=[];SEG.forEach(function(s,i){if(CP[i].route!=="fixed")l.push(i);});followRun(l);}
+function followRun(list){if(!META||!list.length)return;FOLLOW=null;ensureNet().then(function(net){var W=followW(),res={},cpm={},seg={};list.forEach(function(i){seg[i]=1;});
+  CP.forEach(function(c,j){if(j===0||j===CP.length-1||c.lat==null||isCatCp(c)||!(seg[j-1]||seg[j])||CP[j-1].route==="fixed"||c.route==="fixed")return;
+    var n=hpNetNearest(net,[c.lat,c.lon],W/2);if(n&&n.d>1)cpm[j]=n.ll;});
+  list.forEach(function(i){if(CP[i].route==="fixed")return;var s=SEG[i];if(!s||s.length<2)return;var line=s.map(function(q){return [q[0],q[1]];});
+    if(cpm[i])line[0]=cpm[i];if(cpm[i+1])line[line.length-1]=cpm[i+1];var r=hpNetFollow(net,line,{w:W});if(r)res[i]=r;});
+  FOLLOW={list:list,res:res,cps:cpm,W:W};mode={k:"follow"};followPaint();followBar();}).catch(function(e){toast(e.message,6000);});}
+function followPaint(){gDraw.clearLayers();if(!FOLLOW)return;var all=[];
+  Object.keys(FOLLOW.res).forEach(function(i){FOLLOW.res[i].pieces.forEach(function(pc){if(pc.pts.length<2)return;var ll=pc.pts.map(function(p){return [p[0],p[1]];});all=all.concat(ll);
+    L.polyline(ll,{color:pc.on?"#1D9E75":"#E8590C",weight:6,opacity:.9,interactive:false}).addTo(gDraw);});});
+  Object.keys(FOLLOW.cps).forEach(function(j){var p=FOLLOW.cps[j];L.circleMarker([p[0],p[1]],{radius:6,color:"#0F6E56",fillColor:"#fff",fillOpacity:1,weight:3,interactive:false}).addTo(gDraw);});
+  if(FOLLOW.list.length===1&&all.length>1)map.fitBounds(L.latLngBounds(all).pad(0.2));}
+function followStats(){var m=0,m0=0,kp=0,off=0;Object.keys(FOLLOW.res).forEach(function(i){var r=FOLLOW.res[i];m+=r.m;m0+=r.m0;kp+=r.keepM;off=Math.max(off,r.maxOff);});return {m:m,m0:m0,kp:kp,off:off};}
+function followBar(){if(!FOLLOW)return;var S=followStats(),pct=S.m0>0?Math.round((S.m/S.m0-1)*100):0,nc=Object.keys(FOLLOW.cps).length;
+  var sel=h("select",{id:"followW",title:"그린 선에서 이만큼 안의 길만 써요"},[20,40,80].map(function(w){return h("option",{value:String(w),text:"폭 "+w+"m"});}));sel.value=String(FOLLOW.W);
+  sel.onchange=function(){ls("ce.followW",sel.value);followRun(FOLLOW.list);};
+  setModebar("<b>그린 경로 따라 붙이기 미리 보기</b> · <span style='color:#1D9E75'>■</span> 등산로에 붙음 · <span style='color:#E8590C'>■</span> 길이 없어 그대로 · 길이 "+(S.m0/1000).toFixed(2)+" → "+(S.m/1000).toFixed(2)+"km ("+(pct>=0?"+":"")+pct+"%) · 가장 많이 옮겨진 곳 "+S.off+"m"+(S.kp>=1?" · 그대로 "+(S.kp/1000).toFixed(2)+"km":"")+(nc?" · 지점 "+nc+"곳 길 위로":""),
+    [sel,h("button",{cls:"pri",id:"followOk",text:"적용",onclick:followApply}),h("button",{id:"followNo",text:"취소",onclick:function(){FOLLOW=null;endMode();}})]);}
+function followApply(){if(!FOLLOW)return;var F=FOLLOW;push();
+  Object.keys(F.cps).forEach(function(j){var p=F.cps[j];CP[j].lat=r6(p[0]);CP[j].lon=r6(p[1]);});
+  Object.keys(F.res).forEach(function(i){SEG[i]=F.res[i].pts;HOW[i]=F.res[i].keepM>=1?"등산로(따라 · 일부 그대로)":"등산로(따라)";});
+  var g=0;CP.forEach(function(c,i){if(i){g+=lenM(SEG[i-1])/1000;c.km=+(CP[0].km+g).toFixed(2);}});
+  var S=followStats();FOLLOW=null;endMode();toast("그린 경로를 따라 등산로에 붙였어요 · "+(S.m/1000).toFixed(2)+"km (지점 km 도 새 경로로)",5000);}
 // ============ GPX 적용 ============
 function gpxSlice(pa,pb){var p=GPX.pts,ra=nearestOn(p,pa,1),rb;if(!ra||ra.d>300)return null;rb=nearestOn(p,pb,ra.i);
   var rev=false;if(!rb||rb.d>300){rb=nearestOn(p,pb,1);if(!rb||rb.d>300)return null;rev=true;}
@@ -3104,8 +3344,8 @@ function renderCourse(){var p=$("p-course");p.textContent="";
   if(APP){var sa=netSavedAt();p.appendChild(h("h3",{text:"오프라인 준비"}));p.appendChild(h("p",{cls:"msg",text:"산에서 신호가 없어도 '등산로에 맞추기'를 쓰려면 미리 받아 두세요."+(sa?" (저장됨: "+sa+")":"")}));
     p.appendChild(h("button",{text:"이 코스 주변 등산로 미리 받기",onclick:function(){NET=null;NET_BOX=null;ensureNet().then(function(){renderPanels();toast("등산로를 이 기기에 저장했어요");}).catch(function(e){toast(e.message,6000);});}}));}
   p.appendChild(h("h3",{text:"경로 전체"}));
-  p.appendChild(h("div",{cls:"row"},[h("button",{cls:"pri",text:"전체 실제 등산로에 맞추기",onclick:alignAll}),h("button",{text:"등산로 데이터 보기",title:"오픈스트리트맵 길(초록)과 출입 금지·비공식 길(검은 점선)을 지도에 표시",onclick:showNet}),h("button",{text:"지도 맞추기",onclick:fitAll})]));
-  p.appendChild(h("p",{cls:"msg",text:"오픈스트리트맵 등산로·도로를 따라 지점 사이를 다시 그려요. '고정' 구간과 거리가 크게 다른 구간은 그대로 둬요."}));
+  p.appendChild(h("div",{cls:"row"},[h("button",{cls:"pri",text:"전체 실제 등산로에 맞추기",onclick:alignAll}),h("button",{id:"followAllBtn",text:"그린 경로 따라 붙이기",title:"지금 그린 선 바로 옆 등산로를 따라 다시 그려요(최단 길로 바꾸지 않음) · 미리 보기 후 적용",onclick:followAll}),h("button",{text:"등산로 데이터 보기",title:"오픈스트리트맵 길(초록)과 출입 금지·비공식 길(검은 점선)을 지도에 표시",onclick:showNet}),h("button",{text:"지도 맞추기",onclick:fitAll})]));
+  p.appendChild(h("p",{cls:"msg",text:"'전체 실제 등산로에 맞추기'는 지점 사이를 산길 우선 최단 길로 새로 그려요. '그린 경로 따라 붙이기'는 지금 그린 선에서 폭(20/40/80m) 안의 등산로만 따라 붙이고, 길이 없는 곳은 그대로 둬요(미리 보기 후 적용). '고정' 구간은 둘 다 그대로 둬요."}));
   p.appendChild(h("div",{cls:"row"},[h("button",{text:"경로 길이로 km 바꾸기",onclick:function(){kmFromRoute(false);}}),h("button",{text:"총 거리 유지하고 km 나누기",onclick:function(){kmFromRoute(true);}})]));
   if(hasRule()){var an=CP.map(function(c,i){var o=hpRuleOff(c);return o?(o.model?c.name+" 고도 모델(공식 시간 없음)":c.name+" "+o.min+"분×"+o.r+(o.km?" ("+o.km+"km)":"")):null;}).filter(Boolean),sp=(META.extra&&META.extra.plan&&META.extra.plan.split)||"ele";
     p.appendChild(h("h3",{text:"공식 시간 규칙 (저장할 때 자동 계산)"}));
@@ -3236,7 +3476,7 @@ function renderSegs(){var p=$("p-segs");p.textContent="";if(!META){p.appendChild
     box.appendChild(h("button",{cls:"it"+(on?" on":""),onclick:function(){if(on){sel={t:null,i:-1};drawAll();renderPanels();return;}select("seg",i);if(s.length>1)map.fitBounds(L.latLngBounds(s.map(function(q){return [q[0],q[1]];})).pad(0.2));}},[h("span",{cls:"n",text:String(i+1)}),
       h("span",null,[h("b",{text:CP[i].name+" → "+CP[i+1].name}),h("small",{html:"계획 "+plan.toFixed(2)+"km · 경로 "+m.toFixed(2)+"km <span class='"+(bad?"bad":"")+"'>("+Math.round(ratio*100)+"%)</span>"+(CP[i].route==="fixed"?" · <b style='color:#2b6cb0'>고정</b>":"")+(HOW[i]?" · "+esc(HOW[i]):"")})]),h("span",{cls:"r",text:s.length+"점"})]));
     if(on){var b=h("div",{cls:"box"});
-      b.appendChild(h("div",{cls:"row"},[h("button",{cls:"pri",text:"등산로에 맞추기",onclick:function(){alignOne(i);}}),h("button",{text:"다시 그리기",onclick:function(){startDraw(i);}}),
+      b.appendChild(h("div",{cls:"row"},[h("button",{cls:"pri",text:"등산로에 맞추기",onclick:function(){alignOne(i);}}),h("button",{cls:"followSeg",text:"경로 따라 붙이기",title:"이 구간의 그린 선 옆 등산로를 따라 다시 그려요",onclick:function(){followRun([i]);}}),h("button",{text:"다시 그리기",onclick:function(){startDraw(i);}}),
         h("button",{text:"직선",onclick:function(){var e=segEnds(i);if(!e[0]||!e[1])return;push();SEG[i]=[[e[0][0],e[0][1],null],[e[1][0],e[1][1],null]];HOW[i]="직선";drawAll();renderPanels();}}),
         h("button",{text:"GPX로 바꾸기",disabled:!GPX,onclick:function(){var e=segEnds(i),r=gpxSlice(e[0],e[1]);if(!r){toast("구간 양 끝이 GPX에서 300m 넘게 떨어져 있어요");return;}push();SEG[i]=r.pts;HOW[i]="GPX";drawAll();renderPanels();}})]));
       b.appendChild(h("div",{cls:"row",style:"margin-top:6px"},[cbx("고정 구간 (도로·길찾기로 그린 곳, 전체 맞추기에서 그대로 둠)",CP[i].route==="fixed",function(v){push();CP[i].route=v?"fixed":"";drawAll();renderPanels();})]));
@@ -3505,7 +3745,8 @@ var HELP=[
   ["인증 반경 (100대 명산 등)","빨간 점선 원을 누르고 손잡이를 끌기 → 코스 탭의 '인증 지점 올리기'"],
   ["지점 추가","지점 탭 '지도에서 지점 추가' → 경로를 누를 때마다 지점이 들어가요(이름 자동: 인증 지점 → 이름 있는 곳 → 고도로 무명봉·안부 · 완료/Esc까지 계속). ◆ 인증 지점·● 이름 있는 곳 후보를 눌러도 되고, '인증 지점 모두 넣기'로 한 번에. 시각은 그 구간 시간을 고도로 나눠 넣어요. 경로 오른쪽 클릭은 예전처럼 '새 지점' 하나"],
   ["구간 다시 그리기","구간 탭 → 다시 그리기 → 지도를 차례로 클릭 ('등산로 따라'를 켜면 등산로를 따라 이어요)"],
-  ["등산로에 맞추기","코스 탭(전체) 또는 구간 탭(한 구간). '고정' 구간(도로 등)은 그대로 둬요"],
+  ["등산로에 맞추기","코스 탭(전체) 또는 구간 탭(한 구간). 지점 사이를 산길 우선 최단 길로 새로 그려요. '고정' 구간(도로 등)은 그대로 둬요"],
+  ["그린 경로 따라 붙이기","지금 그린 선에서 폭 20/40/80m 안의 등산로만 따라 붙여요(최단 길로 바꾸지 않음). 초록 = 붙음, 주황 = 길이 없어 그대로 · 미리 보고 적용"],
   ["배경 지도","왼쪽 위 지도 선택 (지형·일반·위성·오픈스트리트맵·네이버 일반/위성/지형)"]]}];
 var HELP_STEPS=["Ctrl+F5로 편집기를 새로고침해요","저장소 탭에서 연결하고, 기록 탭에서 그 산의 기록을 겹쳐요","고칠 지점(예: 봉우리)을 골라 위치를 옮겨요","앞뒤 구간의 점을 기록 선에 맞춰 이동·추가해요","지그재그·필요 없는 점을 지워요 (삭제 / 범위 삭제 / 점 줄이기)","앱에 올리기 → 앱을 열거나 설정 → PC 코스 편집기 동기화 → 지금 동기화"];
 function renderHelp(){var p=$("p-help");p.textContent="";var w=h("div",{cls:"hp"});
