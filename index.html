@@ -287,10 +287,17 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     hpPubCp: () => hpPubCp,
     hpPubHead: () => hpPubHead,
     hpRecCourse: () => hpRecCourse,
+    hpRecFit: () => hpRecFit,
+    hpRecFitApply: () => hpRecFitApply,
     hpRecNeedsRecalc: () => hpRecNeedsRecalc,
+    hpRecNight: () => hpRecNight,
+    hpRecOffRoute: () => hpRecOffRoute,
     hpRecProfile: () => hpRecProfile,
     hpRecRecalc: () => hpRecRecalc,
+    hpRecSameCourse: () => hpRecSameCourse,
     hpRecSegFix: () => hpRecSegFix,
+    hpRecStops: () => hpRecStops,
+    hpRecThirds: () => hpRecThirds,
     hpReplan: () => hpReplan,
     hpReverseCourse: () => hpReverseCourse,
     hpRuleOff: () => hpRuleOff,
@@ -312,6 +319,7 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     hpTrackHasEle: () => hpTrackHasEle,
     hpTrackNearM: () => hpTrackNearM,
     hpWxLine: () => hpWxLine,
+    hpWxPace: () => hpWxPace,
     hpWxSummary: () => hpWxSummary,
     hpWxText: () => hpWxText
   });
@@ -2587,6 +2595,277 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     out.recalc = { at: o.now != null ? o.now : Date.now(), cps: cps.length, found: got.length };
     return out;
   }
+
+  // src/analysis.ts
+  function segPlan(g) {
+    return +g.plannedMin || 0;
+  }
+  function segAct(g) {
+    return +g.actualMin || 0;
+  }
+  function pct(a, p) {
+    return p > 0 ? Math.round(a / p * 100) : null;
+  }
+  function actOf(rec) {
+    var o = {};
+    (rec && rec.checkpoints || []).forEach(function(c) {
+      var v = hpHMn(c.actualArrive);
+      if (v != null && !c.skipped) o[c.name] = v;
+    });
+    return o;
+  }
+  function minFrom(rec, ms) {
+    var d = new Date(rec.startMs);
+    d.setHours(0, 0, 0, 0);
+    return (ms - d.getTime()) / 6e4;
+  }
+  function hpRecFit(rec, course) {
+    var out = { rows: [], why: "" }, cps = course && course.checkpoints || [];
+    if (!cps.length) {
+      out.why = "코스를 찾지 못했어요";
+      return out;
+    }
+    if (rec.dir === "r") {
+      out.why = "역방향 기록은 아직 코스 계획에 반영하지 못해요";
+      return out;
+    }
+    if (!cps.some(function(c) {
+      var f2 = hpRuleOff(c);
+      return f2 && !f2.model;
+    })) {
+      out.why = "공식 시간 규칙이 없는 코스예요(고도 모델 코스는 '내 페이스'로 맞춰요)";
+      return out;
+    }
+    var act = actOf(rec), skip = {};
+    (rec.checkpoints || []).forEach(function(c) {
+      if (c.skipped) skip[c.name] = 1;
+    });
+    var a = 0;
+    for (var b = 1; b < cps.length; b++) {
+      var f = hpRuleOff(cps[b]);
+      if (!f) continue;
+      if (f.model) {
+        a = b;
+        continue;
+      }
+      var A = cps[a], B = cps[b], ta = act[A.name], tb = act[B.name], bad = ta == null || tb == null;
+      for (var i = a; i < b; i++) {
+        if (skip[cps[i].name]) bad = true;
+      }
+      if (i === b && skip[B.name]) bad = true;
+      var len = (+B.km || 0) - (+A.km || 0), base = f.min * (f.km && len > 0 ? len / f.km : 1), plan = base * f.r;
+      if (!bad && base > 0) {
+        var ar = 0;
+        (rec.rests || []).forEach(function(x) {
+          var s = minFrom(rec, x.s), e = minFrom(rec, x.e);
+          var o0 = Math.max(s, ta), o1 = Math.min(e, tb);
+          if (o1 > o0) ar += o1 - o0;
+        });
+        var mv = Math.max(0, tb - ta - ar), nr = Math.min(1.5, Math.max(0.3, Math.round(mv / base / 0.05) * 0.05));
+        nr = +nr.toFixed(2);
+        if (plan >= 10 && Math.abs(nr - f.r) >= 0.05) out.rows.push({ i: b, from: A.name, to: B.name, r: f.r, nr, plan: Math.round(plan), act: Math.round(mv), off: f.min });
+      }
+      a = b;
+    }
+    if (!out.rows.length && !out.why) out.why = "계획과 실제가 비슷해서 고칠 곳이 없어요";
+    return out;
+  }
+  function hpRecFitApply(course, pick) {
+    var o = JSON.parse(JSON.stringify(course));
+    (o.checkpoints || []).forEach(function(c, i) {
+      if (pick[i] != null && c.off && typeof c.off === "object") c.off.r = pick[i];
+    });
+    return o;
+  }
+  function hpRecStops(rec, pts) {
+    pts = pts || rec.gps && rec.gps.pts || [];
+    var R = (rec.rests || []).map(function(x) {
+      return [x.s, x.e];
+    }), inRest = function(t) {
+      return R.some(function(q2) {
+        return t >= q2[0] && t <= q2[1];
+      });
+    };
+    var stops = [], cur = null;
+    for (var i = 1; i < pts.length; i++) {
+      var p = pts[i - 1], q = pts[i], dt = (q[3] - p[3]) / 1e3;
+      if (!(dt > 0) || dt > 180 || inRest(p[3]) || inRest(q[3])) {
+        if (cur) {
+          stops.push(cur);
+          cur = null;
+        }
+        continue;
+      }
+      if (hpDistM(p, q) / dt < 0.25) {
+        if (!cur) cur = { s: p[3], e: q[3], lat: p[0], lon: p[1] };
+        else cur.e = q[3];
+      } else if (cur) {
+        stops.push(cur);
+        cur = null;
+      }
+    }
+    if (cur) stops.push(cur);
+    stops = stops.filter(function(x) {
+      return x.e - x.s >= 6e4;
+    }).map(function(x) {
+      x.min = Math.round((x.e - x.s) / 6e3) / 10;
+      return x;
+    });
+    var tot = stops.reduce(function(s, x) {
+      return s + x.min;
+    }, 0);
+    var cps = rec.checkpoints || [], rows = [], act = actOf(rec);
+    for (var k = 0; k < cps.length; k++) {
+      var c = cps[k], pa = hpHMn(c.plannedArrive), pd = hpHMn(c.plannedDepart), plan = pa != null && pd != null && pd > pa ? pd - pa : 0;
+      var t0 = act[c.name];
+      if (t0 == null) {
+        if (plan) rows.push({ n: c.name, plan, act: null });
+        continue;
+      }
+      var nx = null;
+      for (var m = k + 1; m < cps.length; m++) {
+        if (act[cps[m].name] != null) {
+          nx = act[cps[m].name];
+          break;
+        }
+      }
+      var a = 0;
+      (rec.rests || []).forEach(function(x) {
+        var s = minFrom(rec, x.s);
+        if (s >= t0 - 2 && (nx == null || s < nx)) a += (x.e - x.s) / 6e4;
+      });
+      a = Math.round(a);
+      if (plan || a >= 5) rows.push({ n: c.name, plan, act: a });
+    }
+    return { stops, n: stops.length, min: Math.round(tot), rows };
+  }
+  function hpRecOffRoute(rec, course, pts, lim) {
+    pts = pts || rec.gps && rec.gps.pts || [];
+    lim = lim || 60;
+    var T = course && course.track || [];
+    if (T.length < 2 || pts.length < 2) return [];
+    function near(p2) {
+      var best = 1e9, bk = 0;
+      for (var i = 1; i < T.length; i++) {
+        var d = hpSegDistM(p2, T[i - 1], T[i]);
+        if (d < best) {
+          best = d;
+          bk = T[i][2];
+        }
+      }
+      return { d: best, km: bk };
+    }
+    var eps = [], cur = null;
+    for (var j = 0; j < pts.length; j++) {
+      var p = pts[j], n = near(p);
+      if (n.d > lim) {
+        if (!cur) cur = { s: p[3], e: p[3], max: n.d, km: n.km, walk: 0, last: p };
+        else {
+          cur.walk += hpDistM(cur.last, p);
+          cur.last = p;
+          cur.e = p[3];
+          if (n.d > cur.max) cur.max = n.d;
+        }
+      } else if (cur) {
+        cur.walk += hpDistM(cur.last, p);
+        cur.e = p[3];
+        eps.push(cur);
+        cur = null;
+      }
+    }
+    if (cur) eps.push(cur);
+    return eps.filter(function(x) {
+      return x.e - x.s >= 6e4;
+    }).map(function(x) {
+      return { s: x.s, min: Math.round((x.e - x.s) / 6e4), maxM: Math.round(x.max), walkM: Math.round(x.walk), km: +(+x.km).toFixed(2), lat: x.last[0], lon: x.last[1] };
+    });
+  }
+  function hpRecThirds(rec) {
+    var S = rec.segments || [], tot = S.reduce(function(s, g) {
+      return s + segPlan(g);
+    }, 0);
+    if (tot < 240 || S.length < 3) return null;
+    var parts = [{ p: 0, a: 0, n: 0 }, { p: 0, a: 0, n: 0 }, { p: 0, a: 0, n: 0 }], c = 0;
+    S.forEach(function(g) {
+      var mid = c + segPlan(g) / 2, k = Math.min(2, Math.floor(mid / tot * 3));
+      parts[k].p += segPlan(g);
+      parts[k].a += segAct(g);
+      parts[k].n++;
+      c += segPlan(g);
+    });
+    return { total: Math.round(tot), parts: parts.map(function(x) {
+      return { n: x.n, plan: Math.round(x.p), act: Math.round(x.a), r: pct(x.a, x.p) };
+    }) };
+  }
+  function hpRecNight(rec, lat, lon) {
+    var S = rec.segments || [], act = actOf(rec);
+    if (!S.length || lat == null) return null;
+    var d0 = new Date(rec.startMs), day = d0.getFullYear() + "-" + ("0" + (d0.getMonth() + 1)).slice(-2) + "-" + ("0" + d0.getDate()).slice(-2);
+    var s0 = hpSun(lat, lon, day), d1 = new Date(rec.startMs + 864e5), s1 = hpSun(lat, lon, d1.getFullYear() + "-" + ("0" + (d1.getMonth() + 1)).slice(-2) + "-" + ("0" + d1.getDate()).slice(-2));
+    if (!s0) return null;
+    function isNight(t) {
+      return t < s0.rise || t > s0.set && t < 1440 + (s1 ? s1.rise : s0.rise) || t > 1440 + (s1 ? s1.set : s0.set);
+    }
+    var o = { day: { p: 0, a: 0, n: 0 }, night: { p: 0, a: 0, n: 0 } };
+    S.forEach(function(g) {
+      var ta = act[g.from], tb = act[g.to];
+      if (ta == null || tb == null) return;
+      var k = isNight((ta + tb) / 2) ? "night" : "day";
+      o[k].p += segPlan(g);
+      o[k].a += segAct(g);
+      o[k].n++;
+    });
+    if (!o.night.n) return null;
+    return { day: { n: o.day.n, r: pct(o.day.a, o.day.p) }, night: { n: o.night.n, r: pct(o.night.a, o.night.p), min: Math.round(o.night.a) } };
+  }
+  function hpWxPace(recs) {
+    var g = { cold: { p: 0, a: 0, n: 0 }, rain: { p: 0, a: 0, n: 0 }, wind: { p: 0, a: 0, n: 0 }, fine: { p: 0, a: 0, n: 0 } };
+    (recs || []).forEach(function(r) {
+      var w = r.wx, S = r.segments || [];
+      if (!w || !S.length) return;
+      var p = 0, a = 0;
+      S.forEach(function(x) {
+        p += segPlan(x);
+        a += segAct(x);
+      });
+      if (!(p > 0)) return;
+      var ks = [];
+      if (w.tMin != null && w.tMin < 0) ks.push("cold");
+      if ((w.rain || 0) > 1) ks.push("rain");
+      if ((w.wind || 0) > 8 || (w.gust || 0) > 14) ks.push("wind");
+      if (!ks.length) ks.push("fine");
+      ks.forEach(function(k2) {
+        g[k2].p += p;
+        g[k2].a += a;
+        g[k2].n++;
+      });
+    });
+    var out = {};
+    for (var k in g) out[k] = { n: g[k].n, r: pct(g[k].a, g[k].p) };
+    return out;
+  }
+  function hpRecSameCourse(rec, recs) {
+    var prev = (recs || []).filter(function(x) {
+      return x.id !== rec.id && x.courseId && x.courseId === rec.courseId && x.dir === "r" === (rec.dir === "r") && x.startMs < rec.startMs && (x.segments || []).length;
+    }).sort(function(a, b) {
+      return b.startMs - a.startMs;
+    });
+    if (!prev.length) return null;
+    var p = prev[0], M = {};
+    p.segments.forEach(function(g) {
+      M[g.from + "→" + g.to] = g;
+    });
+    var rows = [], sa = 0, sb = 0;
+    (rec.segments || []).forEach(function(g) {
+      var q = M[g.from + "→" + g.to];
+      if (!q) return;
+      rows.push({ from: g.from, to: g.to, now: Math.round(segAct(g)), before: Math.round(segAct(q)), d: Math.round(segAct(g) - segAct(q)) });
+      sa += segAct(g);
+      sb += segAct(q);
+    });
+    if (!rows.length) return null;
+    return { date: p.date, id: p.id, count: prev.length, rows, now: Math.round(sa), before: Math.round(sb), d: Math.round(sa - sb) };
+  }
   return __toCommonJS(index_exports);
 })();return __hpCore.m;}
 function hpAltId(){return __hpCore().hpAltId.apply(this,arguments);}
@@ -2679,10 +2958,17 @@ function hpProgFin(){return __hpCore().hpProgFin.apply(this,arguments);}
 function hpPubCp(){return __hpCore().hpPubCp.apply(this,arguments);}
 function hpPubHead(){return __hpCore().hpPubHead.apply(this,arguments);}
 function hpRecCourse(){return __hpCore().hpRecCourse.apply(this,arguments);}
+function hpRecFit(){return __hpCore().hpRecFit.apply(this,arguments);}
+function hpRecFitApply(){return __hpCore().hpRecFitApply.apply(this,arguments);}
 function hpRecNeedsRecalc(){return __hpCore().hpRecNeedsRecalc.apply(this,arguments);}
+function hpRecNight(){return __hpCore().hpRecNight.apply(this,arguments);}
+function hpRecOffRoute(){return __hpCore().hpRecOffRoute.apply(this,arguments);}
 function hpRecProfile(){return __hpCore().hpRecProfile.apply(this,arguments);}
 function hpRecRecalc(){return __hpCore().hpRecRecalc.apply(this,arguments);}
+function hpRecSameCourse(){return __hpCore().hpRecSameCourse.apply(this,arguments);}
 function hpRecSegFix(){return __hpCore().hpRecSegFix.apply(this,arguments);}
+function hpRecStops(){return __hpCore().hpRecStops.apply(this,arguments);}
+function hpRecThirds(){return __hpCore().hpRecThirds.apply(this,arguments);}
 function hpReplan(){return __hpCore().hpReplan.apply(this,arguments);}
 function hpReverseCourse(){return __hpCore().hpReverseCourse.apply(this,arguments);}
 function hpRuleOff(){return __hpCore().hpRuleOff.apply(this,arguments);}
@@ -2704,6 +2990,7 @@ function hpTgNames(){return __hpCore().hpTgNames.apply(this,arguments);}
 function hpTrackHasEle(){return __hpCore().hpTrackHasEle.apply(this,arguments);}
 function hpTrackNearM(){return __hpCore().hpTrackNearM.apply(this,arguments);}
 function hpWxLine(){return __hpCore().hpWxLine.apply(this,arguments);}
+function hpWxPace(){return __hpCore().hpWxPace.apply(this,arguments);}
 function hpWxSummary(){return __hpCore().hpWxSummary.apply(this,arguments);}
 function hpWxText(){return __hpCore().hpWxText.apply(this,arguments);}
 var HP_CATS=__hpCore().HP_CATS,HP_CHO=__hpCore().HP_CHO,HP_NET_ROAD=__hpCore().HP_NET_ROAD,HP_OVP=__hpCore().HP_OVP,HP_PACE_DEF=__hpCore().HP_PACE_DEF,HP_SIDO=__hpCore().HP_SIDO,HP_T_RE=__hpCore().HP_T_RE;
