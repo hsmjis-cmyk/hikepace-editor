@@ -241,6 +241,7 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     hpHMn: () => hpHMn,
     hpHMs: () => hpHMs,
     hpHasRule: () => hpHasRule,
+    hpIsSummer: () => hpIsSummer,
     hpIsTrail: () => hpIsTrail,
     hpIsWinter: () => hpIsWinter,
     hpItemGroups: () => hpItemGroups,
@@ -303,6 +304,7 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     hpRuleOff: () => hpRuleOff,
     hpRulePlan: () => hpRulePlan,
     hpScaleAll: () => hpScaleAll,
+    hpSeasonOf: () => hpSeasonOf,
     hpSegClimb: () => hpSegClimb,
     hpSegDistM: () => hpSegDistM,
     hpSegGradeHistory: () => hpSegGradeHistory,
@@ -571,12 +573,12 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
   }
 
   // src/pace.ts
-  var HP_PACE_DEF = { perKm: 11, up: 10.6, dn: 3.8, roadKm: 12.6, margin: 15, rough: 1.3, winter: 5 };
+  var HP_PACE_DEF = { perKm: 11, up: 10.6, dn: 3.8, roadKm: 12.6, margin: 15, rough: 1.3, winter: 5, summer: 5 };
   function hpPace(p) {
     var o = {}, d = HP_PACE_DEF;
     for (var k in d) {
       var v = p == null ? NaN : +p[k];
-      o[k] = p != null && p[k] != null && p[k] !== "" && isFinite(v) && v >= 0 && (v > 0 || k === "dn" || k === "margin" || k === "winter") ? v : d[k];
+      o[k] = p != null && p[k] != null && p[k] !== "" && isFinite(v) && v >= 0 && (v > 0 || k === "dn" || k === "margin" || k === "winter" || k === "summer") ? v : d[k];
     }
     if (o.rough < 1) o.rough = 1;
     return o;
@@ -603,16 +605,25 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     });
     return { up, dn };
   }
-  function hpLegMin(km, up, dn, pace, road, rough, winter) {
+  function hpLegMin(km, up, dn, pace, road, rough, season) {
     var p = hpPace(pace), m = hpModelMin(km, up, dn, pace, road);
     if (+rough > 1) m *= +rough;
     else if (rough === true) m *= p.rough;
-    if (winter) m *= 1 + p.winter / 100;
+    var w = season && typeof season === "object" ? !!season.winter : !!season, su = !!(season && typeof season === "object" && season.summer);
+    if (w) m *= 1 + p.winter / 100;
+    if (su) m *= 1 + p.summer / 100;
     return m;
   }
   function hpIsWinter(date) {
     var mo = +String(date || "").slice(5, 7);
     return mo === 12 || mo === 1 || mo === 2;
+  }
+  function hpIsSummer(date) {
+    var mo = +String(date || "").slice(5, 7);
+    return mo === 7 || mo === 8;
+  }
+  function hpSeasonOf(plan, date) {
+    return { winter: !!(plan && plan.winter && hpIsWinter(date)), summer: !!(plan && plan.summer && hpIsSummer(date)) };
   }
   function hpReplan(o, pace, opt) {
     opt = opt || {};
@@ -625,7 +636,7 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
       for (var k in x) y[k] = x[k];
       if (j > 0) {
         var pv = cps[j - 1];
-        t += Math.max(1, Math.round(hpLegMin((+x.km || 0) - (+pv.km || 0), +x.up || 0, +x.dn || 0, pace, pv.route === "fixed", x.rough, opt.winter)));
+        t += Math.max(1, Math.round(hpLegMin((+x.km || 0) - (+pv.km || 0), +x.up || 0, +x.dn || 0, pace, pv.route === "fixed", x.rough, opt)));
       }
       var r = x.depart && j < n - 1 ? Math.max(0, hpParseHM(x.depart) - hpParseHM(x.arrive)) : 0;
       y.arrive = hpHMs(t);
@@ -639,6 +650,7 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     res.planBy = "model";
     res.plan = { pace: hpPace(pace), at: Date.now() };
     if (opt.winter) res.plan.winter = true;
+    if (opt.summer) res.plan.summer = true;
     return res;
   }
   function hpFloorAt(raw, prev, minLeg) {
@@ -714,7 +726,7 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
       if (f.model) {
         for (i = a + 1; i <= b; i++) {
           var cm = cps[i], pm = cps[i - 1];
-          leg[i] = hpLegMin(Math.max(0, (+cm.km || 0) - (+pm.km || 0)), +cm.up || 0, +cm.dn || 0, pace, pm.route === "fixed", cm.rough, opt.winter);
+          leg[i] = hpLegMin(Math.max(0, (+cm.km || 0) - (+pm.km || 0)), +cm.up || 0, +cm.dn || 0, pace, pm.route === "fixed", cm.rough, opt);
           src[i] = "model";
         }
         a = b;
@@ -743,7 +755,7 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     }
     for (i = a + 1; i < n; i++) {
       var c = cps[i], pv = cps[i - 1];
-      leg[i] = hpLegMin(Math.max(0, (+c.km || 0) - (+pv.km || 0)), +c.up || 0, +c.dn || 0, pace, pv.route === "fixed", c.rough, opt.winter);
+      leg[i] = hpLegMin(Math.max(0, (+c.km || 0) - (+pv.km || 0)), +c.up || 0, +c.dn || 0, pace, pv.route === "fixed", c.rough, opt);
       src[i] = "model";
     }
     var t0 = hpParseHM(cps[0].arrive), T = 0, rest = 0, bump = 0, prevDep = null, out = [];
@@ -2912,6 +2924,7 @@ function hpHM(){return __hpCore().hpHM.apply(this,arguments);}
 function hpHMn(){return __hpCore().hpHMn.apply(this,arguments);}
 function hpHMs(){return __hpCore().hpHMs.apply(this,arguments);}
 function hpHasRule(){return __hpCore().hpHasRule.apply(this,arguments);}
+function hpIsSummer(){return __hpCore().hpIsSummer.apply(this,arguments);}
 function hpIsTrail(){return __hpCore().hpIsTrail.apply(this,arguments);}
 function hpIsWinter(){return __hpCore().hpIsWinter.apply(this,arguments);}
 function hpItemGroups(){return __hpCore().hpItemGroups.apply(this,arguments);}
@@ -2974,6 +2987,7 @@ function hpReverseCourse(){return __hpCore().hpReverseCourse.apply(this,argument
 function hpRuleOff(){return __hpCore().hpRuleOff.apply(this,arguments);}
 function hpRulePlan(){return __hpCore().hpRulePlan.apply(this,arguments);}
 function hpScaleAll(){return __hpCore().hpScaleAll.apply(this,arguments);}
+function hpSeasonOf(){return __hpCore().hpSeasonOf.apply(this,arguments);}
 function hpSegClimb(){return __hpCore().hpSegClimb.apply(this,arguments);}
 function hpSegDistM(){return __hpCore().hpSegDistM.apply(this,arguments);}
 function hpSegGradeHistory(){return __hpCore().hpSegGradeHistory.apply(this,arguments);}
@@ -3633,7 +3647,7 @@ function acTimes(list){var asks=[],all=[];
   if(!asks.length)return Promise.resolve(false);
   return fetchEle(all).then(function(){var ch=0;asks.forEach(function(x){var c=x.c,i=CP.indexOf(c);if(i<1||i>=CP.length-1)return;var a=CP[i-1],b=CP[i+1];
       var e1=x.s1.map(function(p){return ELE[eleKey(p)];}),e2=x.s2.map(function(p){return ELE[eleKey(p)];});if(e1.concat(e2).some(function(e){return e==null||!isFinite(e);}))return;
-      var c1=hpClimb(eleFix(e1)),c2=hpClimb(eleFix(e2)),w=META&&META.extra&&META.extra.plan&&META.extra.plan.winter;
+      var c1=hpClimb(eleFix(e1)),c2=hpClimb(eleFix(e2)),w=META&&META.extra&&META.extra.plan||null;
       var m1=hpLegMin(c.km-a.km,c1.up,c1.dn,PACE,a.route==="fixed",+c.rough>1?+c.rough:0,w),m2=hpLegMin(b.km-c.km,c2.up,c2.dn,PACE,c.route==="fixed",+b.rough>1?+b.rough:0,w);
       var ta=hm(a.depart||a.arrive),tb=hm(b.arrive);if(ta!=null&&tb!=null&&m1+m2>0){if(tb<ta)tb+=1440;c.arrive=fmt(ta+(tb-ta)*m1/(m1+m2));}
       c.up=Math.round(c1.up);c.dn=Math.round(c1.dn);if(a.up!=null||b.up!=null){b.up=Math.round(c2.up);b.dn=Math.round(c2.dn);}
@@ -3701,7 +3715,7 @@ function recalcModel(opts){if(!META)return Promise.resolve(false);opts=opts||{};
     for(var i=1;i<CP.length;i++){var c=CP[i],el=sam[i-1].map(function(p){return ELE[eleKey(p)];});if(!el.length||el.some(function(e){return e==null;}))miss++;
       var cl=hpClimb(eleFix(el));c.up=Math.round(cl.up);c.dn=Math.round(cl.dn);
       if(opts.times){var rest=normT(c.depart)&&normT(c.arrive)&&i<CP.length-1?Math.max(0,hm(c.depart)-hm(c.arrive)):0;
-        t+=Math.max(1,Math.round(hpLegMin(c.km-CP[i-1].km,cl.up,cl.dn,PACE,CP[i-1].route==="fixed",+c.rough>1?+c.rough:0,META&&META.extra&&META.extra.plan&&META.extra.plan.winter)));c.arrive=fmt(t);if(rest>0){c.depart=fmt(t+rest);t+=rest;}else c.depart="";}}
+        t+=Math.max(1,Math.round(hpLegMin(c.km-CP[i-1].km,cl.up,cl.dn,PACE,CP[i-1].route==="fixed",+c.rough>1?+c.rough:0,META&&META.extra&&META.extra.plan||null)));c.arrive=fmt(t);if(rest>0){c.depart=fmt(t+rest);t+=rest;}else c.depart="";}}
     if(!META.extra)META.extra={};
     if(opts.times){META.extra.planBy="model";META.extra.plan={pace:hpPace(PACE),ele:ELE_SRC,at:Date.now()};}
     else{var pl0={};for(var q0 in (META.extra.plan||{}))pl0[q0]=META.extra.plan[q0];pl0.ele=ELE_SRC;delete pl0.eleSig;META.extra.plan=pl0;}
@@ -3719,9 +3733,9 @@ function planTable(){var pl=hpPlan(planCps()),t=h("table",{cls:"ptab"});
 // ---- 공식 시간×비율 규칙 (v9.7 자동화 1) · 지점 off {min,r,km} · 계산은 shared hpRulePlan ----
 var RULE_LOCK_MSG="공식 시간 규칙으로 계산하는 코스예요. 시간을 바꾸려면 편집기 지점 탭 '공식 시간 기준'(공식 시간·비율)을 고치세요.";
 function hasRule(){return CP.some(function(c){var f=hpRuleOff(c);return !!(f&&!f.model);});}
-function ruleWinter(){return !!(META&&META.extra&&META.extra.plan&&META.extra.plan.winter&&hpIsWinter(META.date));}
+function ruleSeason(){return hpSeasonOf(META&&META.extra&&META.extra.plan,META&&META.date);}
 // 규칙대로 시각·메모 시간표 줄을 다시 씀 · 바뀐 게 있으면 되돌리기에 남김
-function applyRule(quiet){if(!META||!hasRule())return false;var R=hpRulePlan(toPublic(),PACE,{winter:ruleWinter()});if(!R)return false;
+function applyRule(quiet){if(!META||!hasRule())return false;var R=hpRulePlan(toPublic(),PACE,ruleSeason());if(!R)return false;
   var diff=R.o.checkpoints.some(function(x,i){return CP[i]&&(CP[i].arrive!==x.arrive||(CP[i].depart||"")!==(x.depart||""));}),nn=hpNotesTime(META.notes,R.o);
   if(!META.extra)META.extra={};var pb=META.extra.planBy!=="official"||JSON.stringify(META.extra.plan)!==JSON.stringify(R.o.plan);
   if(!diff&&nn===META.notes&&!pb)return true;push();
