@@ -192,6 +192,7 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
   __export(index_exports, {
     HP_CATS: () => HP_CATS,
     HP_CHO: () => HP_CHO,
+    HP_LATE_BAD: () => HP_LATE_BAD,
     HP_NET_ROAD: () => HP_NET_ROAD,
     HP_OVP: () => HP_OVP,
     HP_PACE_DEF: () => HP_PACE_DEF,
@@ -251,6 +252,7 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     hpIvLen: () => hpIvLen,
     hpIvMerge: () => hpIvMerge,
     hpKmh: () => hpKmh,
+    hpLateCls: () => hpLateCls,
     hpLegFloor: () => hpLegFloor,
     hpLegGrade: () => hpLegGrade,
     hpLegMin: () => hpLegMin,
@@ -318,6 +320,7 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     hpSun: () => hpSun,
     hpTargetMismatch: () => hpTargetMismatch,
     hpTgNames: () => hpTgNames,
+    hpTileT: () => hpTileT,
     hpTrackHasEle: () => hpTrackHasEle,
     hpTrackNearM: () => hpTrackNearM,
     hpWxLine: () => hpWxLine,
@@ -570,6 +573,17 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
   function hpParseHM(s) {
     var v = hpHMn(s);
     return v == null ? 540 : v;
+  }
+  function hpTileT(m) {
+    m = Math.round(m || 0);
+    return m < 60 ? m + "분" : hpHM(m);
+  }
+  var HP_LATE_BAD = { seg: 10, total: 15 };
+  function hpLateCls(d, kind) {
+    d = +d || 0;
+    if (d < -2) return "ok";
+    if (d <= 2) return "";
+    return d > (HP_LATE_BAD[kind || "seg"] || 10) ? "bad" : "warn";
   }
 
   // src/pace.ts
@@ -2934,6 +2948,7 @@ function hpItems(){return __hpCore().hpItems.apply(this,arguments);}
 function hpIvLen(){return __hpCore().hpIvLen.apply(this,arguments);}
 function hpIvMerge(){return __hpCore().hpIvMerge.apply(this,arguments);}
 function hpKmh(){return __hpCore().hpKmh.apply(this,arguments);}
+function hpLateCls(){return __hpCore().hpLateCls.apply(this,arguments);}
 function hpLegFloor(){return __hpCore().hpLegFloor.apply(this,arguments);}
 function hpLegGrade(){return __hpCore().hpLegGrade.apply(this,arguments);}
 function hpLegMin(){return __hpCore().hpLegMin.apply(this,arguments);}
@@ -3001,13 +3016,14 @@ function hpSpanMin(){return __hpCore().hpSpanMin.apply(this,arguments);}
 function hpSun(){return __hpCore().hpSun.apply(this,arguments);}
 function hpTargetMismatch(){return __hpCore().hpTargetMismatch.apply(this,arguments);}
 function hpTgNames(){return __hpCore().hpTgNames.apply(this,arguments);}
+function hpTileT(){return __hpCore().hpTileT.apply(this,arguments);}
 function hpTrackHasEle(){return __hpCore().hpTrackHasEle.apply(this,arguments);}
 function hpTrackNearM(){return __hpCore().hpTrackNearM.apply(this,arguments);}
 function hpWxLine(){return __hpCore().hpWxLine.apply(this,arguments);}
 function hpWxPace(){return __hpCore().hpWxPace.apply(this,arguments);}
 function hpWxSummary(){return __hpCore().hpWxSummary.apply(this,arguments);}
 function hpWxText(){return __hpCore().hpWxText.apply(this,arguments);}
-var HP_CATS=__hpCore().HP_CATS,HP_CHO=__hpCore().HP_CHO,HP_NET_ROAD=__hpCore().HP_NET_ROAD,HP_OVP=__hpCore().HP_OVP,HP_PACE_DEF=__hpCore().HP_PACE_DEF,HP_SIDO=__hpCore().HP_SIDO,HP_T_RE=__hpCore().HP_T_RE;
+var HP_CATS=__hpCore().HP_CATS,HP_CHO=__hpCore().HP_CHO,HP_LATE_BAD=__hpCore().HP_LATE_BAD,HP_NET_ROAD=__hpCore().HP_NET_ROAD,HP_OVP=__hpCore().HP_OVP,HP_PACE_DEF=__hpCore().HP_PACE_DEF,HP_SIDO=__hpCore().HP_SIDO,HP_T_RE=__hpCore().HP_T_RE;
 // </hp-common>
 // ============ 공통 ============
 var RAD=Math.PI/180;
