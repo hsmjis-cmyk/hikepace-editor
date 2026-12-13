@@ -125,6 +125,13 @@ body.keys select[data-key]{outline:2px solid #b45309}body.keys h1 [data-key]::af
 .nwrow{display:flex;align-items:center;gap:6px}.nwrow input{padding:4px 6px;font-size:13px;width:100%}.nwrow small{display:block}.nwrow .r{display:flex;gap:2px}
 body.app #newB{display:none}
 body.app #modebar{left:56px;right:8px;transform:none;flex-wrap:wrap;font-size:13px;padding:8px 10px}body.app #modebar>span{flex:1 1 160px;min-width:0}
+/* 2026-12-13 제안 24·26: 코스 요약 · 점검 */
+.sumg{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0}
+.sumt{border:1px solid var(--line);border-radius:8px;padding:6px 8px;min-width:0}.sumt b{display:block;font-size:16px}.sumt small{display:block;color:var(--muted);font-size:11px}
+.chk{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:8px 0;display:flex;flex-direction:column;gap:5px}
+.chkh{display:flex;gap:8px;align-items:baseline}.chkh small{color:var(--muted);font-size:11px}.chkh small:last-child{margin-left:auto}
+.chki{display:flex;gap:6px;align-items:flex-start;font-size:12px}.chkt{flex:1;min-width:0}.chkt small{display:block;color:var(--muted)}
+.chkic{width:14px;text-align:center;font-weight:700}.chki.bad .chkic{color:var(--err)}.chki.warn .chkic{color:#b45309}.chki.ok{color:var(--accent)}
 </style>
 </head>
 <body>
@@ -191,6 +198,7 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
   var index_exports = {};
   __export(index_exports, {
     HP_CATS: () => HP_CATS,
+    HP_CHK_KMH: () => HP_CHK_KMH,
     HP_CHO: () => HP_CHO,
     HP_LATE_BAD: () => HP_LATE_BAD,
     HP_NET_ROAD: () => HP_NET_ROAD,
@@ -207,12 +215,14 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     hpCat: () => hpCat,
     hpCertM: () => hpCertM,
     hpClimb: () => hpClimb,
+    hpCourseCheck: () => hpCourseCheck,
     hpCourseDayFix: () => hpCourseDayFix,
     hpCourseLink: () => hpCourseLink,
     hpCourseMatch: () => hpCourseMatch,
     hpCourseNo: () => hpCourseNo,
     hpCourseNoCmp: () => hpCourseNoCmp,
     hpCoursePgms: () => hpCoursePgms,
+    hpCourseSum: () => hpCourseSum,
     hpCourseTree: () => hpCourseTree,
     hpCover: () => hpCover,
     hpCoverage: () => hpCoverage,
@@ -2892,6 +2902,97 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     if (!rows.length) return null;
     return { date: p.date, id: p.id, count: prev.length, rows, now: Math.round(sa), before: Math.round(sb), d: Math.round(sa - sb) };
   }
+
+  // src/check.ts
+  var HP_CHK_KMH = 4.95;
+  function hpCourseCheck(o, targets, opt) {
+    opt = opt || {};
+    var cps = o && o.checkpoints || [], items = [], ok = [];
+    function add(lv, k, t, sub, i2) {
+      items.push({ lv, k, t, sub: sub || "", i: i2 == null ? -1 : i2 });
+    }
+    var noT = 0;
+    cps.forEach(function(c2, i2) {
+      if (hpHMn(c2.arrive) == null) {
+        noT++;
+        add("bad", "time", "'" + (c2.name || i2 + 1 + "번") + "' 도착 시각이 없어요", "", i2);
+      }
+    });
+    var badOrd = 0, badSpd = 0;
+    for (var i = 1; i < cps.length; i++) {
+      var p = cps[i - 1], c = cps[i], t0 = hpHMn(p.depart || p.arrive), t1 = hpHMn(c.arrive);
+      if (t0 == null || t1 == null) continue;
+      if (t1 < t0) {
+        badOrd++;
+        add("bad", "order", "'" + c.name + "' 도착이 앞 지점보다 빨라요", "앞 지점 " + (p.depart || p.arrive) + " → " + c.arrive, i);
+        continue;
+      }
+      var km = (+c.km || 0) - (+p.km || 0), m = t1 - t0;
+      if (km >= 0.4 && m > 0 && km / (m / 60) > HP_CHK_KMH) {
+        badSpd++;
+        add("bad", "speed", p.name + " → " + c.name + " " + hpKmh(km, m) + "km/h", "평지 4.8km/h보다 빨라요 · " + km.toFixed(1) + "km " + m + "분", i);
+      }
+    }
+    if (!badOrd && !noT) ok.push("시각 순서");
+    if (!badSpd && !noT) ok.push("구간 속도");
+    if (targets) {
+      var pts = o.track && o.track.length ? o.track : cps.filter(function(x) {
+        return x.lat != null;
+      }).map(function(x) {
+        return [+x.lat, +x.lon];
+      });
+      var pass = hpPassTargets(pts, targets), near = hpNearTargets(pts, targets, pass, 400), nOut = 0;
+      near.forEach(function(nd) {
+        var t = targets[nd[0]], names = t.sub ? hpTgNames({ n: t.sub, sub: "" }).concat(hpTgNames({ n: t.n + " " + t.sub, sub: "" })) : hpTgNames(t), hit = -1;
+        cps.forEach(function(c2, j) {
+          if (hit >= 0) return;
+          var a = hpNorm(hpBaseName(c2.name));
+          if (a.length < 2) return;
+          if (names.indexOf(a) >= 0) hit = j;
+        });
+        if (hit < 0) return;
+        nOut++;
+        add("bad", "cert", "'" + t.n + (t.sub ? " " + t.sub : "") + "' 경로가 인증 반경 밖", "경로에서 " + nd[1] + "m · 반경 " + hpCertM(t) + "m", hit);
+      });
+      var mis = hpTargetMismatch(o, targets, 2);
+      if (mis.length > 2) {
+        var mx = mis.reduce(function(m2, x) {
+          return x.d > m2.d ? x : m2;
+        });
+        add("warn", "coord", "지점 " + mis.length + "곳 좌표가 산 목록과 달라요", "가장 큰 곳 '" + mx.name + "' " + Math.round(mx.d) + "m · 산 목록 좌표로 맞추면 인증이 정확해요", mx.i);
+      } else mis.forEach(function(x) {
+        add("warn", "coord", "'" + x.name + "' 좌표가 산 목록과 " + Math.round(x.d) + "m 달라요", "산 목록 좌표로 맞추면 인증이 정확해요", x.i);
+      });
+      if (!nOut) ok.push(pass.length ? "인증 지점 " + pass.length + "곳" : "인증 지점");
+      if (!mis.length && pass.length) ok.push("지점 좌표");
+    }
+    if (!o.date) add("info", "date", "날짜 미정", "날짜를 정하면 '예정'에 들어가요");
+    var cut = cps.filter(function(c2) {
+      return c2.cutoff;
+    });
+    if (!o.endTime && !opt.noEnd) add("info", "end", "마감 시각 없음", "배·버스 같은 마감이 있으면 넣어 주세요");
+    if (cut.length) ok.push("컷오프 " + cut.length + "곳");
+    var nb = items.filter(function(x) {
+      return x.lv === "bad";
+    }).length, nw = items.filter(function(x) {
+      return x.lv === "warn";
+    }).length;
+    return { items, ok, bad: nb, warn: nw };
+  }
+  function hpCourseSum(o) {
+    var cps = o && o.checkpoints || [];
+    if (cps.length < 2) return null;
+    var pl = hpPlan(hpPlanCps(o)), up = pl.up, dn = pl.dn;
+    var a = +cps[0].km || 0, b = +cps[cps.length - 1].km || 0;
+    if (hpTrackHasEle(o.track)) {
+      var cl = hpEleClimb(o.track, a, b);
+      if (cl.up != null) {
+        up = cl.up;
+        dn = cl.dn;
+      }
+    }
+    return { km: pl.km, up: up == null ? null : Math.round(up), dn: dn == null ? null : Math.round(dn), move: pl.move, rest: pl.rest, total: pl.total, kmh: pl.kmh, kmhMove: pl.kmhMove };
+  }
   return __toCommonJS(index_exports);
 })();return __hpCore.m;}
 function hpAltId(){return __hpCore().hpAltId.apply(this,arguments);}
@@ -2903,12 +3004,14 @@ function hpBuildNet(){return __hpCore().hpBuildNet.apply(this,arguments);}
 function hpCat(){return __hpCore().hpCat.apply(this,arguments);}
 function hpCertM(){return __hpCore().hpCertM.apply(this,arguments);}
 function hpClimb(){return __hpCore().hpClimb.apply(this,arguments);}
+function hpCourseCheck(){return __hpCore().hpCourseCheck.apply(this,arguments);}
 function hpCourseDayFix(){return __hpCore().hpCourseDayFix.apply(this,arguments);}
 function hpCourseLink(){return __hpCore().hpCourseLink.apply(this,arguments);}
 function hpCourseMatch(){return __hpCore().hpCourseMatch.apply(this,arguments);}
 function hpCourseNo(){return __hpCore().hpCourseNo.apply(this,arguments);}
 function hpCourseNoCmp(){return __hpCore().hpCourseNoCmp.apply(this,arguments);}
 function hpCoursePgms(){return __hpCore().hpCoursePgms.apply(this,arguments);}
+function hpCourseSum(){return __hpCore().hpCourseSum.apply(this,arguments);}
 function hpCourseTree(){return __hpCore().hpCourseTree.apply(this,arguments);}
 function hpCover(){return __hpCore().hpCover.apply(this,arguments);}
 function hpCoverage(){return __hpCore().hpCoverage.apply(this,arguments);}
@@ -3023,7 +3126,7 @@ function hpWxLine(){return __hpCore().hpWxLine.apply(this,arguments);}
 function hpWxPace(){return __hpCore().hpWxPace.apply(this,arguments);}
 function hpWxSummary(){return __hpCore().hpWxSummary.apply(this,arguments);}
 function hpWxText(){return __hpCore().hpWxText.apply(this,arguments);}
-var HP_CATS=__hpCore().HP_CATS,HP_CHO=__hpCore().HP_CHO,HP_LATE_BAD=__hpCore().HP_LATE_BAD,HP_NET_ROAD=__hpCore().HP_NET_ROAD,HP_OVP=__hpCore().HP_OVP,HP_PACE_DEF=__hpCore().HP_PACE_DEF,HP_SIDO=__hpCore().HP_SIDO,HP_T_RE=__hpCore().HP_T_RE;
+var HP_CATS=__hpCore().HP_CATS,HP_CHK_KMH=__hpCore().HP_CHK_KMH,HP_CHO=__hpCore().HP_CHO,HP_LATE_BAD=__hpCore().HP_LATE_BAD,HP_NET_ROAD=__hpCore().HP_NET_ROAD,HP_OVP=__hpCore().HP_OVP,HP_PACE_DEF=__hpCore().HP_PACE_DEF,HP_SIDO=__hpCore().HP_SIDO,HP_T_RE=__hpCore().HP_T_RE;
 // </hp-common>
 // ============ 공통 ============
 var RAD=Math.PI/180;
@@ -3822,6 +3925,7 @@ function renderCourse(){var p=$("p-course");p.textContent="";
   var tot=0;SEG.forEach(function(s){tot+=lenM(s);});var n=exportTrack().length;
   p.appendChild(h("div",{cls:"stat"},[h("div",null,[h("b",{text:(CP[CP.length-1].km-CP[0].km).toFixed(1)+"km"}),h("small",{text:"계획 거리"})]),
     h("div",null,[h("b",{text:(tot/1000).toFixed(1)+"km"}),h("small",{text:"그린 경로"})]),h("div",null,[h("b",{text:CP.length+" / "+n}),h("small",{text:"지점 / 좌표"})])]));
+  chkPanel(p); // 2026-12-13 제안 24·26
   function setM(k){return function(v){push();META[k]=v;renderPanels();};}
   p.appendChild(inp("코스 이름",META.name,setM("name")));
   p.appendChild(h("div",{cls:"g2"},[inp("날짜",META.date,setM("date"),{type:"date"}),h("label",{cls:"f"},["종류",(function(){var s=h("select",null,[["hike","등산"],["walk","걷기"],["run","달리기"]].map(function(o){return h("option",{value:o[0],text:o[1]});}));s.value=META.sport||"hike";s.onchange=function(){push();META.sport=s.value;};return s;})()])]));
@@ -3913,6 +4017,24 @@ function speedBar(){var pc=h("input",{type:"number",step:"5",value:"10",style:"w
   return h("div",{cls:"row"},[h("span",{cls:"msg",text:"전체 속도"}),pc,h("span",{cls:"msg",text:"%"}),h("button",{text:"적용",title:"걷는 시간만 바꾸고 출발 시각·쉬는 시간은 그대로 (10 = 10% 빠르게, -10 = 10% 느리게)",onclick:function(){var v=+pc.value||0;if(!v||v<=-90){toast("% 값을 넣으세요 (10 = 10% 빠르게)");return;}push();scaleAll(1+v/100);drawAll();renderPanels();toast("전체 구간을 "+(v>0?v+"% 빠르게":(-v)+"% 느리게")+" 다시 계산했어요");}})]);}
 function warnBox(){var w=timeWarns();return w.length?h("div",{cls:"box"},w.map(function(t){return h("p",{cls:"msg err",text:"⚠ "+t});})):null;}
 // 앱 코스 정리용 (index.json 항목: group·family·alts·archived·date)
+// ============ 코스 요약 · 점검 (2026-12-13 사용자 요청: 제안 24·26 — 앱 편집 화면과 같은 공통 코어 hpCourseCheck·hpCourseSum) ============
+var CHK_I=-1; // 단축키 K: 다음 고칠 곳
+function chkRun(){if(!META)return null;try{return hpCourseCheck(toPublic(),CAT&&CAT.targets);}catch(e){return null;}}
+function chkGo(x){if(!x||x.i<0||!CP[x.i])return;select("cp",x.i);try{var p=cpLL(x.i);if(p)map.panTo(p);}catch(e){}}
+function chkNext(){var r=chkRun();if(!r)return keyNo("코스를 먼저 여세요");var L=r.items.filter(function(x){return x.i>=0&&x.lv!=="info";});
+  if(!L.length){toast("코스 점검: 고칠 곳 없음");return;}CHK_I=(CHK_I+1)%L.length;chkGo(L[CHK_I]);toast((CHK_I+1)+"/"+L.length+" · "+L[CHK_I].t,4000);}
+function chkPanel(p){if(!META)return;var pub;try{pub=toPublic();}catch(e){return;}var s=hpCourseSum(pub),r=chkRun();
+  if(s){var tg=CAT&&CAT.targets?hpPassTargets(pub.track&&pub.track.length?pub.track:[],CAT.targets):[],tn=tg.map(function(id){var t=CAT.targets[id];return t.n+(t.sub?" "+t.sub:"");});
+    function sumT(k,v,sb){return h("div",{cls:"sumt"},[h("small",{text:k}),h("b",{text:v}),sb?h("small",{text:sb}):null]);}
+    p.appendChild(h("div",{cls:"sumg",id:"crsSum"},[sumT("거리",(+s.km).toFixed(1)+"km",s.up!=null?"↑ "+s.up+" ↓ "+s.dn+"m":""),sumT("총 시간",hpTileT(s.total),"이동 "+hpHM(s.move)+" + 휴식 "+hpHM(s.rest)),
+      sumT("평균 속도",(s.kmh||"–")+"km/h","휴식 포함 · 이동만 "+(s.kmhMove||"–")),sumT("인증 지점",tg.length+"곳",tn.length?tn.slice(0,2).join(", ")+(tn.length>2?" 외 "+(tn.length-2):""):"지나는 곳 없음")]));}
+  if(!r)return;var box=h("div",{cls:"chk",id:"crsChk"},[h("div",{cls:"chkh"},[h("b",{text:"코스 점검"}),h("small",{text:r.bad||r.warn?"고칠 곳 "+r.bad+(r.warn?" · 확인 "+r.warn:""):"고칠 곳 없음"}),h("small",{text:"K: 다음 고칠 곳"})])]);
+  r.items.forEach(function(x){box.appendChild(h("div",{cls:"chki "+x.lv},[h("span",{cls:"chkic",text:x.lv==="bad"?"⚠":x.lv==="warn"?"!":"ⓘ"}),h("span",{cls:"chkt"},[document.createTextNode(x.t)].concat(x.sub?[h("small",{text:x.sub})]:[])),
+    x.i>=0?h("button",{cls:"sm",text:"보기",onclick:function(){chkGo(x);}}):null]));});
+  if(r.ok.length)box.appendChild(h("div",{cls:"chki ok"},[h("span",{cls:"chkic",text:"✓"}),h("span",{cls:"chkt",text:r.ok.join(" · ")})]));
+  p.appendChild(box);}
+// 저장·올리기 뒤 알림(막지는 않음)
+function chkToast(){var r=chkRun();if(r&&r.bad)setTimeout(function(){toast("코스 점검: 고칠 곳 "+r.bad+"개 · 코스 탭에서 보기 (K)",5000);},1800);}
 var crsGroupE=hpGroup,shortE=hpShort,famsE=hpFamilies,famTitleE=hpFamTitle;
 // index.json 항목 · tg(지나는 인증 지점)·pin·cpn(지점 이름)은 코스 트리용 (v8.5) — 산 목록(CAT)이 없으면 예전 값 유지
 function cpNamesE(cps){var o=[];(cps||[]).forEach(function(x){var n=String(x.name||x.n||"").replace(/\s*\(복귀\)$/,"").trim();if(n&&o.indexOf(n)<0)o.push(n);});return o;}
@@ -4030,7 +4152,7 @@ function upload2(){
   if(!META)return;var pr=problems();if(pr.e.length){toast("올릴 수 없어요: "+pr.e[0],6000);showTab("course");return;}
   if(!TOKEN){toast("저장소 탭에서 토큰을 먼저 넣으세요");showTab("repo");return;}
   if(pr.w.length&&!confirm("확인할 점이 있어요:\n- "+pr.w.join("\n- ")+"\n\n그래도 올릴까요?"))return;
-  META.updatedAt=Date.now();var body=toPublic(),path=CS_DIR+String(META.id).replace(/[^\w.-]+/g,"_")+".json";$("upB").disabled=true;$("upB").textContent="올리는 중…";
+  chkToast();META.updatedAt=Date.now();var body=toPublic(),path=CS_DIR+String(META.id).replace(/[^\w.-]+/g,"_")+".json";$("upB").disabled=true;$("upB").textContent="올리는 중…";
   function step(retry){return gh("GET",path).then(function(r){var sha=r.ok&&r.j?r.j.sha:null;return ghPutJson(path,body,"코스 편집기: "+META.name,sha);})
     .then(function(){return ghGetJson(CS_DIR+"index.json");}).then(function(ix){var data=ix.missing?{format:"hikepace-cloud-courses",version:1,courses:[]}:ix.data;
       if(Array.isArray(data.deleted))data.deleted=data.deleted.filter(function(x){return x&&x.id!==META.id;});
@@ -4262,7 +4384,7 @@ $("fileIn").onchange=function(){var f=this.files[0];if(f)readFile(f,openText);th
 $("gpxIn").onchange=function(){var f=this.files[0];if(f)readFile(f,openText);this.value="";};
 $("saveB").onclick=function(){if(!META)return;applyRule(true);var pr=problems();if(pr.e.length){toast("저장할 수 없어요: "+pr.e[0],6000);return;}META.updatedAt=Date.now();
   var s=JSON.stringify(toPublic(),null,1),a=h("a",{href:URL.createObjectURL(new Blob([s],{type:"application/json"})),download:META.name.replace(/[\\/:*?"<>|\s]+/g,"_")+".json"});document.body.appendChild(a);a.click();a.remove();
-  lastSaved=new Date().toLocaleTimeString("ko-KR",{hour:"2-digit",minute:"2-digit"});setDirty(false);toast("파일로 저장했어요 · 휴대폰에서 '코스 가져오기'로 넣어도 돼요");};
+  lastSaved=new Date().toLocaleTimeString("ko-KR",{hour:"2-digit",minute:"2-digit"});setDirty(false);toast("파일로 저장했어요 · 휴대폰에서 '코스 가져오기'로 넣어도 돼요");chkToast();};
 $("newB").onclick=function(){nwStart();};$("upB").onclick=upload;$("undoB").onclick=undo;$("redoB").onclick=redo;
 // ============ 단축키 (v9.9, 2026-11-22 사용자 요청 C안) ============
 // KEYS 한 곳에 적으면: 키 처리 · Alt 를 누르고 있는 동안 버튼 배지(data-key) · 버튼 툴팁 · '?' 단축키 카드 · 도움말 표가 모두 이걸 씀
@@ -4283,7 +4405,7 @@ var KEYS=[
  {k:"G",g:"GPX",l:"다음 차이 곳 보기 (GPX 탭 목록 차례로)",fn:function(){gaNext();}},{k:"Shift+G",g:"GPX",l:"두 점 찍어 그 사이만 GPX로",b:"=두 점 찍어 그 사이만 GPX로",fn:function(){startGpxRange();}},
  {k:"Alt+끌기",g:"GPX",l:"점을 놓을 때 GPX 에 안 붙게",info:1},
  {k:"R",g:"계산",l:"시각 다시 계산 (공식 시간 규칙 코스는 규칙으로)",b:"=고도로 시각 다시 계산",fn:function(){if(!META)return keyNo("코스를 먼저 여세요");if(hasRule()){applyRule();renderPanels();return;}var b=keyBtn("=고도로 시각 다시 계산");if(b&&!b.disabled)b.click();else keyNo();}},
- {k:"F",g:"보기",l:"코스 전체 보기 (지도 맞추기)",b:"=지도 맞추기",fn:function(){if(!META)return keyNo("코스를 먼저 여세요");fitAll();}},
+ {k:"K",g:"보기",l:"코스 점검: 다음 고칠 곳으로",fn:function(){chkNext();}},{k:"F",g:"보기",l:"코스 전체 보기 (지도 맞추기)",b:"=지도 맞추기",fn:function(){if(!META)return keyNo("코스를 먼저 여세요");fitAll();}},
  {k:"Ctrl+Z",s:"^Z",g:"공통",l:"되돌리기",b:"#undoB"},{k:"Ctrl+Y",s:"^Y",g:"공통",l:"다시 하기 (Ctrl+Shift+Z)",b:"#redoB"},
  {k:"Esc",g:"공통",l:"모드·카드 닫기 (지점 추가·그리기·점 편집 끝내기)",info:1},
  {k:"?",g:"공통",l:"단축키 카드 열기·닫기",fn:function(){keyCard();}},{k:"F1",g:"공통",l:"도움말 탭",b:"#helpB"},
@@ -4631,7 +4753,7 @@ function hereAdd(){if(!META)return;needGps(function(p){var ll=[p.lat,p.lon],best
   if(best&&best.d<300){splitAt(best.i,ll);var k=sel.i;if(CP[k]){CP[k].lat=r6(p.lat);CP[k].lon=r6(p.lon);moveCp(k,ll);}}else{var d0=cpLL(0)?hav(ll,cpLL(0)):1e9,d1=cpLL(CP.length-1)?hav(ll,cpLL(CP.length-1)):1e9;addCpEnd(ll,d0<d1);}
   map.panTo(ll);toast("지금 위치에 지점을 넣었어요 · 이름과 시각을 고치세요");});}
 function appSave(){if(!META)return;beforeSave().then(appSave2,function(e){toast(e.message,8000);});}
-function appSave2(){if(!META)return;var pr=problems();if(pr.e.length){toast("저장할 수 없어요: "+pr.e[0],6000);return;}META.updatedAt=Date.now();appPost({type:"ce-save",course:toPublic()});}
+function appSave2(){if(!META)return;var pr=problems();if(pr.e.length){toast("저장할 수 없어요: "+pr.e[0],6000);return;}META.updatedAt=Date.now();chkToast();appPost({type:"ce-save",course:toPublic()});}
 function appClose(){if(dirty&&!confirm("저장 안 한 변경이 있어요. 버리고 닫을까요?"))return;appPost({type:"ce-close"});}
 if(APP){document.body.classList.add("app");document.title="지도 편집";
   var tr=$("top").querySelector(".row");tr.insertBefore(h("button",{cls:"pri",text:"저장",onclick:appSave}),tr.firstChild);tr.insertBefore(h("button",{text:"닫기",onclick:appClose}),tr.firstChild);
