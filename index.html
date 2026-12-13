@@ -205,6 +205,7 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     HP_OVP: () => HP_OVP,
     HP_PACE_DEF: () => HP_PACE_DEF,
     HP_SIDO: () => HP_SIDO,
+    HP_SPARSE: () => HP_SPARSE,
     HP_T_RE: () => HP_T_RE,
     hpAltId: () => hpAltId,
     hpAltLabel: () => hpAltLabel,
@@ -327,6 +328,7 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     hpShort: () => hpShort,
     hpSidoCmp: () => hpSidoCmp,
     hpSpanMin: () => hpSpanMin,
+    hpSparseLegs: () => hpSparseLegs,
     hpSun: () => hpSun,
     hpTargetMismatch: () => hpTargetMismatch,
     hpTgNames: () => hpTgNames,
@@ -2966,6 +2968,15 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
       if (!nOut) ok.push(pass.length ? "인증 지점 " + pass.length + "곳" : "인증 지점");
       if (!mis.length && pass.length) ok.push("지점 좌표");
     }
+    hpSparseLegs(o).forEach(function(x) {
+      add("info", "sparse", x.t, x.sub, x.i);
+      var it = items[items.length - 1];
+      it.km = x.km;
+      it.lat = x.lat;
+      it.lon = x.lon;
+      it.ele = x.ele;
+      it.kind = x.kind;
+    });
     if (!o.date) add("info", "date", "날짜 미정", "날짜를 정하면 '예정'에 들어가요");
     var cut = cps.filter(function(c2) {
       return c2.cutoff;
@@ -2992,6 +3003,77 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
       }
     }
     return { km: pl.km, up: up == null ? null : Math.round(up), dn: dn == null ? null : Math.round(dn), move: pl.move, rest: pl.rest, total: pl.total, kmh: pl.kmh, kmhMove: pl.kmhMove };
+  }
+  var HP_SPARSE = { leg: 1, side: 0.5, dh: 80, dg: 10 };
+  function hpTrackLL(track, k) {
+    var t = track;
+    if (!t || !t.length) return null;
+    if (k <= t[0][2]) return [t[0][0], t[0][1]];
+    for (var j = 1; j < t.length; j++) if (t[j][2] >= k) {
+      var a = t[j - 1], b = t[j], f = b[2] > a[2] ? (k - a[2]) / (b[2] - a[2]) : 0;
+      return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+    }
+    var z = t[t.length - 1];
+    return [z[0], z[1]];
+  }
+  function hpSparseLegs(o) {
+    var cps = o && o.checkpoints || [], T = o && o.track, out = [], S = HP_SPARSE;
+    if (!hpTrackHasEle(T) || cps.length < 2) return out;
+    function nm(c) {
+      return hpBaseName(c.name || "") || c.name;
+    }
+    for (var i = 1; i < cps.length; i++) {
+      var a = +cps[i - 1].km, b = +cps[i].km, L = b - a;
+      if (!(L >= S.leg)) continue;
+      var ks = [], es = [];
+      for (var k = a; k <= b + 1e-9; k += 0.1) {
+        ks.push(Math.min(k, b));
+        es.push(+hpEleAt(T, Math.min(k, b)));
+      }
+      if (ks[ks.length - 1] < b - 1e-6) {
+        ks.push(b);
+        es.push(+hpEleAt(T, b));
+      }
+      var sm = es.map(function(e, j2) {
+        var s = 0, n = 0;
+        for (var q = j2 - 1; q <= j2 + 1; q++) if (q >= 0 && q < es.length) {
+          s += es[q];
+          n++;
+        }
+        return s / n;
+      });
+      var e0 = sm[0], e1 = sm[sm.length - 1], best = null;
+      for (var j = 1; j < ks.length - 1; j++) {
+        var m = ks[j];
+        if (m - a < S.side || b - m < S.side) continue;
+        var em = sm[j], up = em - e0, dn = em - e1;
+        if (up >= S.dh && dn >= S.dh) {
+          var sc = Math.min(up, dn);
+          if (!best || best.kind !== "peak" && best.kind !== "saddle" || sc > best.sc) best = { j, kind: "peak", sc };
+        } else if (-up >= S.dh && -dn >= S.dh) {
+          var sc2 = Math.min(-up, -dn);
+          if (!best || best.kind !== "peak" && best.kind !== "saddle" || sc2 > best.sc) best = { j, kind: "saddle", sc: sc2 };
+        } else if (!best || best.kind === "grade") {
+          var g1 = (em - e0) / ((m - a) * 10), g2 = (e1 - em) / ((b - m) * 10), dg = Math.abs(g1 - g2), steep = Math.abs(g1) > Math.abs(g2) ? Math.abs(em - e0) : Math.abs(e1 - em);
+          if (dg >= S.dg && steep >= S.dh && (!best || dg > best.sc)) best = { j, kind: "grade", sc: dg, g1, g2 };
+        }
+      }
+      if (!best) continue;
+      var km = ks[best.j], ll = hpTrackLL(T, km), ele = Math.round(+hpEleAt(T, km));
+      var what = best.kind === "peak" ? "오르막→내리막이 바뀌어요" : best.kind === "saddle" ? "내리막→오르막이 바뀌어요" : "경사가 바뀌어요 (" + (best.g1 > 0 ? "오르막 " : "내리막 ") + Math.abs(Math.round(best.g1)) + "% → " + (best.g2 > 0 ? "오르막 " : "내리막 ") + Math.abs(Math.round(best.g2)) + "%)";
+      var where = best.kind === "peak" ? "봉우리 " + ele + "m" : best.kind === "saddle" ? "안부 " + ele + "m" : ele + "m";
+      out.push({
+        i,
+        km: +km.toFixed(2),
+        lat: ll ? +ll[0].toFixed(6) : null,
+        lon: ll ? +ll[1].toFixed(6) : null,
+        ele,
+        kind: best.kind,
+        t: nm(cps[i - 1]) + " → " + nm(cps[i]) + " " + L.toFixed(1) + "km 안에서 " + what,
+        sub: (km - a).toFixed(1) + "km 지점(" + where + ")에 지점을 넣으면 구간 비교가 정확해져요"
+      });
+    }
+    return out;
   }
   return __toCommonJS(index_exports);
 })();return __hpCore.m;}
@@ -3116,6 +3198,7 @@ function hpShiftFrom(){return __hpCore().hpShiftFrom.apply(this,arguments);}
 function hpShort(){return __hpCore().hpShort.apply(this,arguments);}
 function hpSidoCmp(){return __hpCore().hpSidoCmp.apply(this,arguments);}
 function hpSpanMin(){return __hpCore().hpSpanMin.apply(this,arguments);}
+function hpSparseLegs(){return __hpCore().hpSparseLegs.apply(this,arguments);}
 function hpSun(){return __hpCore().hpSun.apply(this,arguments);}
 function hpTargetMismatch(){return __hpCore().hpTargetMismatch.apply(this,arguments);}
 function hpTgNames(){return __hpCore().hpTgNames.apply(this,arguments);}
@@ -3126,7 +3209,7 @@ function hpWxLine(){return __hpCore().hpWxLine.apply(this,arguments);}
 function hpWxPace(){return __hpCore().hpWxPace.apply(this,arguments);}
 function hpWxSummary(){return __hpCore().hpWxSummary.apply(this,arguments);}
 function hpWxText(){return __hpCore().hpWxText.apply(this,arguments);}
-var HP_CATS=__hpCore().HP_CATS,HP_CHK_KMH=__hpCore().HP_CHK_KMH,HP_CHO=__hpCore().HP_CHO,HP_LATE_BAD=__hpCore().HP_LATE_BAD,HP_NET_ROAD=__hpCore().HP_NET_ROAD,HP_OVP=__hpCore().HP_OVP,HP_PACE_DEF=__hpCore().HP_PACE_DEF,HP_SIDO=__hpCore().HP_SIDO,HP_T_RE=__hpCore().HP_T_RE;
+var HP_CATS=__hpCore().HP_CATS,HP_CHK_KMH=__hpCore().HP_CHK_KMH,HP_CHO=__hpCore().HP_CHO,HP_LATE_BAD=__hpCore().HP_LATE_BAD,HP_NET_ROAD=__hpCore().HP_NET_ROAD,HP_OVP=__hpCore().HP_OVP,HP_PACE_DEF=__hpCore().HP_PACE_DEF,HP_SIDO=__hpCore().HP_SIDO,HP_SPARSE=__hpCore().HP_SPARSE,HP_T_RE=__hpCore().HP_T_RE;
 // </hp-common>
 // ============ 공통 ============
 var RAD=Math.PI/180;
@@ -4030,9 +4113,13 @@ function chkPanel(p){if(!META)return;var pub;try{pub=toPublic();}catch(e){return
       sumT("평균 속도",(s.kmh||"–")+"km/h","휴식 포함 · 이동만 "+(s.kmhMove||"–")),sumT("인증 지점",tg.length+"곳",tn.length?tn.slice(0,2).join(", ")+(tn.length>2?" 외 "+(tn.length-2):""):"지나는 곳 없음")]));}
   if(!r)return;var box=h("div",{cls:"chk",id:"crsChk"},[h("div",{cls:"chkh"},[h("b",{text:"코스 점검"}),h("small",{text:r.bad||r.warn?"고칠 곳 "+r.bad+(r.warn?" · 확인 "+r.warn:""):"고칠 곳 없음"}),h("small",{text:"K: 다음 고칠 곳"})])]);
   r.items.forEach(function(x){box.appendChild(h("div",{cls:"chki "+x.lv},[h("span",{cls:"chkic",text:x.lv==="bad"?"⚠":x.lv==="warn"?"!":"ⓘ"}),h("span",{cls:"chkt"},[document.createTextNode(x.t)].concat(x.sub?[h("small",{text:x.sub})]:[])),
-    x.i>=0?h("button",{cls:"sm",text:"보기",onclick:function(){chkGo(x);}}):null]));});
+    x.k==="sparse"&&x.lat!=null?h("button",{cls:"sm",text:"넣기",title:"이 자리에 지점 넣기 (이름은 지도 이름, 없으면 고도로 무명봉·안부)",onclick:function(){chkAdd(x);}}):x.i>=0?h("button",{cls:"sm",text:"보기",onclick:function(){chkGo(x);}}):null]));});
   if(r.ok.length)box.appendChild(h("div",{cls:"chki ok"},[h("span",{cls:"chkic",text:"✓"}),h("span",{cls:"chkt",text:r.ok.join(" · ")})]));
   p.appendChild(box);}
+// 제안 3: 성긴 구간에 지점 넣기 — 지도에서 지점 추가와 같은 acInsert(이름: OSM 이름 → 고도로 무명봉·안부, 시각은 그 구간을 고도로 나눔)
+function chkAdd(x){if(!x||x.lat==null)return;var u0=undoS.length,P=AC_POI.list||[],f=nwFind([x.lat,x.lon],60,P);
+  var nc=acInsert(f&&f.src!=="cat"?{src:"osm",n:f.n,k:f.k,peak:f.peak,ele:f.ele,lat:f.lat,lon:f.lon}:{src:"map",lat:x.lat,lon:x.lon});if(!nc)return;
+  if(undoS.length>u0+1)undoS.splice(u0+1);sel={t:"cp",i:CP.indexOf(nc)};drawAll();renderPanels();acTimes([nc]);toast("'"+nc.name+"' 넣음 · 되돌리기 Ctrl+Z",3500);}
 // 저장·올리기 뒤 알림(막지는 않음)
 function chkToast(){var r=chkRun();if(r&&r.bad)setTimeout(function(){toast("코스 점검: 고칠 곳 "+r.bad+"개 · 코스 탭에서 보기 (K)",5000);},1800);}
 var crsGroupE=hpGroup,shortE=hpShort,famsE=hpFamilies,famTitleE=hpFamTitle;
