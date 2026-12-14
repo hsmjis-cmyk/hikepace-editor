@@ -1210,7 +1210,7 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
   }
   function hpCourseLink(pts, group, targets) {
     var tg = hpPassTargets(pts, targets);
-    if (tg.length || !group || !pts || !pts.length) return { tg, pin: false };
+    if (!group || !pts || !pts.length) return { tg, pin: false };
     var g = hpBaseName(group), best = null, bd = 15e3;
     for (var id in targets) {
       var t = targets[id];
@@ -1221,7 +1221,8 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
         best = id;
       }
     }
-    return best ? { tg: [best], pin: true } : { tg: [], pin: false };
+    if (best && tg.indexOf(best) < 0) return { tg: [best].concat(tg), pin: true };
+    return { tg, pin: false };
   }
   function hpNearTargets(pts, targets, tg, maxM) {
     maxM = maxM || 600;
