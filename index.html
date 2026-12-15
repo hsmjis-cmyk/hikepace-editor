@@ -245,6 +245,7 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     hpGpsClean: () => hpGpsClean,
     hpGpsClimb: () => hpGpsClimb,
     hpGpxTrack: () => hpGpxTrack,
+    hpGradeCls: () => hpGradeCls,
     hpGroup: () => hpGroup,
     hpGroupCount: () => hpGroupCount,
     hpGroupName: () => hpGroupName,
@@ -253,6 +254,7 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     hpHMn: () => hpHMn,
     hpHMs: () => hpHMs,
     hpHasRule: () => hpHasRule,
+    hpIsGroup: () => hpIsGroup,
     hpIsSummer: () => hpIsSummer,
     hpIsTrail: () => hpIsTrail,
     hpIsWinter: () => hpIsWinter,
@@ -317,6 +319,7 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     hpRuleOff: () => hpRuleOff,
     hpRulePlan: () => hpRulePlan,
     hpScaleAll: () => hpScaleAll,
+    hpScopeRecs: () => hpScopeRecs,
     hpSeasonOf: () => hpSeasonOf,
     hpSegClimb: () => hpSegClimb,
     hpSegDistM: () => hpSegDistM,
@@ -327,12 +330,14 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     hpShiftFrom: () => hpShiftFrom,
     hpShort: () => hpShort,
     hpSidoCmp: () => hpSidoCmp,
+    hpSoloRecs: () => hpSoloRecs,
     hpSpanMin: () => hpSpanMin,
     hpSparseLegs: () => hpSparseLegs,
     hpSun: () => hpSun,
     hpTargetMismatch: () => hpTargetMismatch,
     hpTgNames: () => hpTgNames,
     hpTileT: () => hpTileT,
+    hpTrackEleFill: () => hpTrackEleFill,
     hpTrackHasEle: () => hpTrackHasEle,
     hpTrackNearM: () => hpTrackNearM,
     hpWxLine: () => hpWxLine,
@@ -1027,10 +1032,10 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     });
     return o;
   }
-  function hpSegGradeHistory(recs, cur) {
+  function hpSegGradeHistory(recs, cur, scope) {
     var o = { up: { p: 0, a: 0, n: 0, recs: 0 }, dn: { p: 0, a: 0, n: 0, recs: 0 }, flat: { p: 0, a: 0, n: 0, recs: 0 } }, cnt = 0, t0 = cur && cur.startMs != null ? +cur.startMs : Infinity;
     (recs || []).forEach(function(r) {
-      if (!r || !r.segments || cur && r.id === cur.id || !(+r.startMs < t0)) return;
+      if (!r || !r.segments || scope === "solo" && r.party === "group" || scope === "group" && r.party !== "group" || cur && r.id === cur.id || !(+r.startMs < t0)) return;
       var g = hpSegGradeSummary(r.segments), any = false;
       ["up", "dn", "flat"].forEach(function(k) {
         if (!g[k].n) return;
@@ -2857,9 +2862,20 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     if (!o.night.n) return null;
     return { day: { n: o.day.n, r: pct(o.day.a, o.day.p) }, night: { n: o.night.n, r: pct(o.night.a, o.night.p), min: Math.round(o.night.a) } };
   }
-  function hpWxPace(recs) {
+  function hpIsGroup(r) {
+    return !!(r && r.party === "group");
+  }
+  function hpSoloRecs(recs) {
+    return (recs || []).filter(function(r) {
+      return !hpIsGroup(r);
+    });
+  }
+  function hpScopeRecs(recs, scope) {
+    return scope === "solo" ? hpSoloRecs(recs) : scope === "group" ? (recs || []).filter(hpIsGroup) : (recs || []).slice();
+  }
+  function hpWxPace(recs, scope) {
     var g = { cold: { p: 0, a: 0, n: 0 }, rain: { p: 0, a: 0, n: 0 }, wind: { p: 0, a: 0, n: 0 }, fine: { p: 0, a: 0, n: 0 } };
-    (recs || []).forEach(function(r) {
+    hpScopeRecs(recs, scope).forEach(function(r) {
       var w = r.wx, S = r.segments || [];
       if (!w || !S.length) return;
       var p = 0, a = 0;
@@ -2883,8 +2899,8 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     for (var k in g) out[k] = { n: g[k].n, r: pct(g[k].a, g[k].p) };
     return out;
   }
-  function hpRecSameCourse(rec, recs) {
-    var prev = (recs || []).filter(function(x) {
+  function hpRecSameCourse(rec, recs, scope) {
+    var prev = hpScopeRecs(recs, scope).filter(function(x) {
       return x.id !== rec.id && x.courseId && x.courseId === rec.courseId && x.dir === "r" === (rec.dir === "r") && x.startMs < rec.startMs && (x.segments || []).length;
     }).sort(function(a, b) {
       return b.startMs - a.startMs;
@@ -2996,8 +3012,9 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     if (cps.length < 2) return null;
     var pl = hpPlan(hpPlanCps(o)), up = pl.up, dn = pl.dn;
     var a = +cps[0].km || 0, b = +cps[cps.length - 1].km || 0;
-    if (hpTrackHasEle(o.track)) {
-      var cl = hpEleClimb(o.track, a, b);
+    var TF = hpTrackEleFill(o.track);
+    if (TF) {
+      var cl = hpEleClimb(TF, a, b);
       if (cl.up != null) {
         up = cl.up;
         dn = cl.dn;
@@ -3017,9 +3034,35 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
     var z = t[t.length - 1];
     return [z[0], z[1]];
   }
+  function hpTrackEleFill(T) {
+    if (!T || T.length < 2) return null;
+    if (hpTrackHasEle(T)) return T;
+    var n = T.filter(function(p) {
+      return p[3] != null && isFinite(p[3]);
+    }).length;
+    if (n < T.length * 0.95) return null;
+    var out = T.map(function(p) {
+      return p.slice();
+    }), last = -1;
+    for (var i = 0; i < out.length; i++) {
+      if (out[i][3] != null && isFinite(out[i][3])) {
+        last = i;
+        continue;
+      }
+      var j = i + 1;
+      while (j < out.length && !(out[j][3] != null && isFinite(out[j][3]))) j++;
+      var a = last >= 0 ? out[last] : null, b = j < out.length ? out[j] : null;
+      out[i][3] = a && b && b[2] > a[2] ? Math.round(+a[3] + (+b[3] - a[3]) * (out[i][2] - a[2]) / (b[2] - a[2])) : a ? +a[3] : +b[3];
+    }
+    return out;
+  }
+  function hpGradeCls(g) {
+    var a = Math.abs(g);
+    return a < 3 ? "flat" : (g > 0 ? "up" : "dn") + (a >= 15 ? "!" : "");
+  }
   function hpSparseLegs(o) {
-    var cps = o && o.checkpoints || [], T = o && o.track, out = [], S = HP_SPARSE;
-    if (!hpTrackHasEle(T) || cps.length < 2) return out;
+    var cps = o && o.checkpoints || [], T = hpTrackEleFill(o && o.track), out = [], S = HP_SPARSE;
+    if (!T || cps.length < 2) return out;
     function nm(c) {
       return hpBaseName(c.name || "") || c.name;
     }
@@ -3056,7 +3099,7 @@ function __hpCore(){if(!__hpCore.m)__hpCore.m=(() => {
           if (!best || best.kind !== "peak" && best.kind !== "saddle" || sc2 > best.sc) best = { j, kind: "saddle", sc: sc2 };
         } else if (!best || best.kind === "grade") {
           var g1 = (em - e0) / ((m - a) * 10), g2 = (e1 - em) / ((b - m) * 10), dg = Math.abs(g1 - g2), steep = Math.abs(g1) > Math.abs(g2) ? Math.abs(em - e0) : Math.abs(e1 - em);
-          if (dg >= S.dg && steep >= S.dh && (!best || dg > best.sc)) best = { j, kind: "grade", sc: dg, g1, g2 };
+          if (dg >= S.dg && steep >= S.dh && hpGradeCls(g1) !== hpGradeCls(g2) && (!best || dg > best.sc)) best = { j, kind: "grade", sc: dg, g1, g2 };
         }
       }
       if (!best) continue;
@@ -3116,6 +3159,7 @@ function hpGhErr(){return __hpCore().hpGhErr.apply(this,arguments);}
 function hpGpsClean(){return __hpCore().hpGpsClean.apply(this,arguments);}
 function hpGpsClimb(){return __hpCore().hpGpsClimb.apply(this,arguments);}
 function hpGpxTrack(){return __hpCore().hpGpxTrack.apply(this,arguments);}
+function hpGradeCls(){return __hpCore().hpGradeCls.apply(this,arguments);}
 function hpGroup(){return __hpCore().hpGroup.apply(this,arguments);}
 function hpGroupCount(){return __hpCore().hpGroupCount.apply(this,arguments);}
 function hpGroupName(){return __hpCore().hpGroupName.apply(this,arguments);}
@@ -3124,6 +3168,7 @@ function hpHM(){return __hpCore().hpHM.apply(this,arguments);}
 function hpHMn(){return __hpCore().hpHMn.apply(this,arguments);}
 function hpHMs(){return __hpCore().hpHMs.apply(this,arguments);}
 function hpHasRule(){return __hpCore().hpHasRule.apply(this,arguments);}
+function hpIsGroup(){return __hpCore().hpIsGroup.apply(this,arguments);}
 function hpIsSummer(){return __hpCore().hpIsSummer.apply(this,arguments);}
 function hpIsTrail(){return __hpCore().hpIsTrail.apply(this,arguments);}
 function hpIsWinter(){return __hpCore().hpIsWinter.apply(this,arguments);}
@@ -3188,6 +3233,7 @@ function hpReverseCourse(){return __hpCore().hpReverseCourse.apply(this,argument
 function hpRuleOff(){return __hpCore().hpRuleOff.apply(this,arguments);}
 function hpRulePlan(){return __hpCore().hpRulePlan.apply(this,arguments);}
 function hpScaleAll(){return __hpCore().hpScaleAll.apply(this,arguments);}
+function hpScopeRecs(){return __hpCore().hpScopeRecs.apply(this,arguments);}
 function hpSeasonOf(){return __hpCore().hpSeasonOf.apply(this,arguments);}
 function hpSegClimb(){return __hpCore().hpSegClimb.apply(this,arguments);}
 function hpSegDistM(){return __hpCore().hpSegDistM.apply(this,arguments);}
@@ -3198,12 +3244,14 @@ function hpSetSpeed(){return __hpCore().hpSetSpeed.apply(this,arguments);}
 function hpShiftFrom(){return __hpCore().hpShiftFrom.apply(this,arguments);}
 function hpShort(){return __hpCore().hpShort.apply(this,arguments);}
 function hpSidoCmp(){return __hpCore().hpSidoCmp.apply(this,arguments);}
+function hpSoloRecs(){return __hpCore().hpSoloRecs.apply(this,arguments);}
 function hpSpanMin(){return __hpCore().hpSpanMin.apply(this,arguments);}
 function hpSparseLegs(){return __hpCore().hpSparseLegs.apply(this,arguments);}
 function hpSun(){return __hpCore().hpSun.apply(this,arguments);}
 function hpTargetMismatch(){return __hpCore().hpTargetMismatch.apply(this,arguments);}
 function hpTgNames(){return __hpCore().hpTgNames.apply(this,arguments);}
 function hpTileT(){return __hpCore().hpTileT.apply(this,arguments);}
+function hpTrackEleFill(){return __hpCore().hpTrackEleFill.apply(this,arguments);}
 function hpTrackHasEle(){return __hpCore().hpTrackHasEle.apply(this,arguments);}
 function hpTrackNearM(){return __hpCore().hpTrackNearM.apply(this,arguments);}
 function hpWxLine(){return __hpCore().hpWxLine.apply(this,arguments);}
@@ -3753,7 +3801,9 @@ function splitAt(i,ll,o){ // 구간 i 위의 점에 새 지점 추가 · o {name
   var nc={name:"새 지점",km:km,arrive:ar,depart:"",note:"",peak:false,radiusKm:0.05,cutoff:"",cutoffBy:"arrive",cutoffAction:"",route:a.route,lat:r6(r.ll[0]),lon:r6(r.ll[1])};
   if(+b.rough>1)nc.rough=+b.rough;
   if(o){["name","peak","radiusKm","note"].forEach(function(k){if(o[k]!=null)nc[k]=o[k];});if(o.lat!=null){nc.lat=r6(o.lat);nc.lon=r6(o.lon);}}
-  var s1=s.slice(0,r.i).concat([[r.ll[0],r.ll[1],null]]),s2=[[r.ll[0],r.ll[1],null]].concat(s.slice(r.i));
+  // 2026-12-15: 나눈 점 고도는 앞뒤 경로 점 사이 보간(없으면 null) — null 이 하나라도 있으면 경로 고도가 없는 것으로 보여 고도 그래프·점검(성긴 구간)이 다 사라졌음
+  var e0=s[r.i-1]&&s[r.i-1][2],e1=s[r.i]&&s[r.i][2],ze=e0!=null&&e1!=null&&isFinite(e0)&&isFinite(e1)?Math.round(+e0+(+e1-e0)*(r.t||0)):null;
+  var s1=s.slice(0,r.i).concat([[r.ll[0],r.ll[1],ze]]),s2=[[r.ll[0],r.ll[1],ze]].concat(s.slice(r.i));
   CP.splice(i+1,0,nc);SEG.splice(i,1,s1,s2);HOW.splice(i,1,HOW[i]||"",HOW[i]||"");
   if(o&&o.quiet){drawAll();renderPanels();return nc;}
   select("cp",i+1);toast("지점을 추가했어요 · 이름과 시각을 고치세요");return nc;}
