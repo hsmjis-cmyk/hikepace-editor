@@ -47,9 +47,6 @@ h3{font-size:13px;margin:14px 0 6px;color:var(--muted)}
 .it .r{font-size:12px;color:var(--muted);text-align:right;white-space:nowrap}
 .bad{color:var(--warn);font-weight:700}
 .box{border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--field);margin:8px 0}
-.stat{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:8px 0}
-.stat div{background:var(--field);border-radius:8px;padding:6px;text-align:center}
-.stat b{display:block;font-size:15px}.stat small{color:var(--muted);font-size:11px}
 #map{height:100vh;position:relative;z-index:1}
 #nbox{position:absolute;inset:0;z-index:0;display:none;pointer-events:none}
 #nmap{width:100%;height:100%}
@@ -128,10 +125,14 @@ body.app #modebar{left:56px;right:8px;transform:none;flex-wrap:wrap;font-size:13
 /* 2026-12-13 제안 24·26: 코스 요약 · 점검 */
 .sumg{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0}
 .sumt{border:1px solid var(--line);border-radius:8px;padding:6px 8px;min-width:0}.sumt b{display:block;font-size:16px}.sumt small{display:block;color:var(--muted);font-size:11px}
-.chk{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:8px 0;display:flex;flex-direction:column;gap:5px}
+.chkbox{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:8px 0;display:flex;flex-direction:column;gap:5px}
 .chkh{display:flex;gap:8px;align-items:baseline}.chkh small{color:var(--muted);font-size:11px}.chkh small:last-child{margin-left:auto}
 .chki{display:flex;gap:6px;align-items:flex-start;font-size:12px}.chkt{flex:1;min-width:0}.chkt small{display:block;color:var(--muted)}
 .chkic{width:14px;text-align:center;font-weight:700}.chki.bad .chkic{color:var(--err)}.chki.warn .chkic{color:#b45309}.chki.ok{color:var(--accent)}
+/* v1.26 (2026-12-22 제안 46~49) */
+#top h1>#ttl{flex:1;min-width:0}#top h1>.row{flex:none;flex-wrap:nowrap}
+details.more,#repoCx{margin:6px 0}details.more>summary,#repoCx>summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--muted);padding:4px 0}#chkInfo{margin:0}#chkInfo[open]{display:flow-root}#chkInfo>.chki{margin-top:5px}
+#p-course h4{font-size:13px;margin:12px 0 4px}.msg.chg{font-weight:600;color:var(--accent)}
 </style>
 </head>
 <body>
@@ -3354,7 +3355,7 @@ function newId(){return "c"+Date.now().toString(36)+Math.random().toString(36).s
 function loadCourse(o,src){ALT_CACHE={};if(NW){NW=null;gNew.clearLayers();setModebar(null);}
   if(!o||!Array.isArray(o.checkpoints)||o.checkpoints.length<2)throw new Error("코스 파일(hikepace-course) 형식이 아니에요");
   var extra={};for(var k in o){if(["format","version","id","updatedAt","name","sport","date","endTime","endLabel","notes","checkpoints","track"].indexOf(k)<0)extra[k]=o[k];}
-  META={id:String(o.id||newId()),updatedAt:+o.updatedAt||0,name:String(o.name||"새 코스"),sport:o.sport||"hike",date:o.date||"",endTime:o.endTime||"",endLabel:o.endLabel||"",notes:o.notes||"",extra:extra,src:src||""};
+  META={id:String(o.id||newId()),updatedAt:+o.updatedAt||0,name:String(o.name||"새 코스"),sport:o.sport||"hike",date:o.date||"",endTime:o.endTime||"",endLabel:o.endLabel||"",notes:o.notes||"",extra:extra,src:src||""};BASE={id:META.id,sha:null,at:META.updatedAt};
   CP=o.checkpoints.map(function(x){return {name:String(x.name||"지점"),km:+x.km||0,arrive:normT(x.arrive)||"",depart:normT(x.depart)||"",note:x.note||"",peak:!!x.peak,radiusKm:+x.radiusKm>0?+x.radiusKm:0.15,
     cutoff:normT(x.cutoff)||"",cutoffBy:x.cutoffBy==="depart"?"depart":"arrive",cutoffAction:x.cutoffAction||"",cutoffAlt:String(x.cutoffAlt||""),exit:String(x.exit||"").trim(),exitKm:+x.exitKm>0?+x.exitKm:0,exitLast:normT(x.exitLast)||"",exitNote:String(x.exitNote||"").trim(),rough:+x.rough>1?+x.rough:0,route:x.route==="fixed"?"fixed":"",up:x.up!=null&&isFinite(+x.up)?+x.up:null,dn:x.dn!=null&&isFinite(+x.dn)?+x.dn:null,lat:x.lat!=null&&isFinite(+x.lat)?+x.lat:null,lon:x.lon!=null&&isFinite(+x.lon)?+x.lon:null,off:hpRuleOff(x)};});
   CP.sort(function(a,b){return a.km-b.km;});
@@ -4056,9 +4057,6 @@ function renderCourseStats(){if($("p-course").classList.contains("on"))renderCou
 function renderCourse(){var p=$("p-course");p.textContent="";
   if(!META){p.appendChild(h("div",null,[h("p",{cls:"msg",html:"<b>시작하기</b><br>⓪ <b>＋ 새 산행</b>: 산 이름을 찾아 지도에서 지점을 찍으면 길·시간표까지 만들어요<br>① <b>저장소</b> 탭에서 GitHub 토큰을 넣고 앱의 코스를 불러오거나<br>② <b>파일 열기</b>로 Claude가 만든 코스(.json)를 열거나<br>③ GPX 파일을 열면 그 경로로 새 코스를 만들어요.<br>파일을 지도 위로 끌어다 놓아도 돼요."}),
     h("div",{cls:"row"},[h("button",{cls:"pri",text:"＋ 새 산행 만들기",title:"산 이름을 찾고 지도에서 지점을 차례로 찍으면 길을 잇고 시간표까지 만들어요",onclick:function(){nwStart();}}),h("button",{text:"파일 열기",onclick:function(){$("fileIn").click();}}),h("button",{text:"? 도움말",onclick:function(){showHelp();}})])]));tgtPanel(p);legend(p);return;}
-  var tot=0;SEG.forEach(function(s){tot+=lenM(s);});var n=exportTrack().length;
-  p.appendChild(h("div",{cls:"stat"},[h("div",null,[h("b",{text:(CP[CP.length-1].km-CP[0].km).toFixed(1)+"km"}),h("small",{text:"계획 거리"})]),
-    h("div",null,[h("b",{text:(tot/1000).toFixed(1)+"km"}),h("small",{text:"그린 경로"})]),h("div",null,[h("b",{text:CP.length+" / "+n}),h("small",{text:"지점 / 좌표"})])]));
   chkPanel(p); // 2026-12-13 제안 24·26
   function setM(k){return function(v){push();META[k]=v;renderPanels();};}
   p.appendChild(inp("코스 이름",META.name,setM("name")));
@@ -4076,28 +4074,32 @@ function renderCourse(){var p=$("p-course");p.textContent="";
   altPanel(p);
   if(APP){var sa=netSavedAt();p.appendChild(h("h3",{text:"오프라인 준비"}));p.appendChild(h("p",{cls:"msg",text:"산에서 신호가 없어도 '등산로에 맞추기'를 쓰려면 미리 받아 두세요."+(sa?" (저장됨: "+sa+")":"")}));
     p.appendChild(h("button",{text:"이 코스 주변 등산로 미리 받기",onclick:function(){NET=null;NET_BOX=null;ensureNet().then(function(){renderPanels();toast("등산로를 이 기기에 저장했어요");}).catch(function(e){toast(e.message,6000);});}}));}
-  p.appendChild(h("h3",{text:"경로 전체"}));
-  p.appendChild(h("div",{cls:"row"},[h("button",{cls:"pri",text:"전체 실제 등산로에 맞추기",onclick:alignAll}),h("button",{id:"followAllBtn",text:"그린 경로 따라 붙이기",title:"지금 그린 선 바로 옆 등산로를 따라 다시 그려요(최단 길로 바꾸지 않음) · 미리 보기 후 적용",onclick:followAll}),h("button",{text:"등산로 데이터 보기",title:"오픈스트리트맵 길(초록)과 출입 금지·비공식 길(검은 점선)을 지도에 표시",onclick:showNet}),h("button",{text:"지도 맞추기",onclick:fitAll})]));
-  p.appendChild(h("p",{cls:"msg",text:"'전체 실제 등산로에 맞추기'는 지점 사이를 산길 우선 최단 길로 새로 그려요. '그린 경로 따라 붙이기'는 지금 그린 선에서 폭(20/40/80m) 안의 등산로만 따라 붙이고, 길이 없는 곳은 그대로 둬요(미리 보기 후 적용). '고정' 구간은 둘 다 그대로 둬요."}));
+  // v1.26 (제안 48): 비슷한 계산 버튼을 '무엇이 바뀌는지'로 묶음 — ① 길 모양 ② 지점 km ③ 시각
+  p.appendChild(h("h3",{text:"① 길 다시 그리기"}));p.appendChild(h("p",{cls:"msg chg",text:"바뀌는 것: 지도 위 경로 선 (시각은 그대로 · '따라 붙이기'는 지점 km와 길 옆 지점 위치도 새 길에 맞춤)"}));
+  p.appendChild(h("div",{cls:"row"},[h("button",{cls:"pri",text:"전체 실제 등산로에 맞추기",title:"지점 사이를 산길 우선 최단 길로 새로 그림",onclick:alignAll}),h("button",{id:"followAllBtn",text:"그린 경로 따라 붙이기",title:"지금 그린 선 바로 옆 등산로를 따라 다시 그려요(최단 길로 바꾸지 않음) · 미리 보기 후 적용",onclick:followAll})]));
+  p.appendChild(h("p",{cls:"msg",text:"앞 버튼은 지점 사이를 산길 우선 최단 길로 새로 그려요. 뒤 버튼은 지금 선에서 폭(20/40/80m) 안의 등산로만 따라 붙이고 길이 없는 곳은 그대로 둬요. '고정' 구간은 둘 다 그대로예요."}));
+  p.appendChild(h("div",{cls:"row"},[h("button",{cls:"sm",text:"등산로 데이터 보기",title:"오픈스트리트맵 길(초록)과 출입 금지·비공식 길(검은 점선)을 지도에 표시",onclick:showNet}),h("button",{cls:"sm",text:"코스 전체 보기",title:"지도를 코스 전체가 보이게 옮김",onclick:fitAll})]));
+  p.appendChild(h("h3",{text:"② 지점 km 맞추기"}));p.appendChild(h("p",{cls:"msg chg",text:"바뀌는 것: 지점마다의 km (경로·시각은 그대로)"}));
   p.appendChild(h("div",{cls:"row"},[h("button",{text:"경로 길이로 km 바꾸기",onclick:function(){kmFromRoute(false);}}),h("button",{text:"총 거리 유지하고 km 나누기",onclick:function(){kmFromRoute(true);}})]));
+  p.appendChild(h("h3",{text:"③ 시각 계산"}));p.appendChild(h("p",{cls:"msg chg",text:"바뀌는 것: 지점 도착·출발 시각 (컷오프·마감은 그대로 · 고도 계산은 오름/내림과, 체크하면 km도)"+(hasRule()?" · 이 코스는 공식 시간 규칙을 써요":"")}));
   if(hasRule()){var an=CP.map(function(c,i){var o=hpRuleOff(c);return o?(o.model?c.name+" 고도 모델(공식 시간 없음)":c.name+" "+o.min+"분×"+o.r+(o.km?" ("+o.km+"km)":"")):null;}).filter(Boolean),sp=(META.extra&&META.extra.plan&&META.extra.plan.split)||"ele";
-    p.appendChild(h("h3",{text:"공식 시간 규칙 (저장할 때 자동 계산)"}));
+    p.appendChild(h("h4",{text:"공식 시간 규칙 (저장할 때 자동 계산)"}));
     p.appendChild(h("p",{cls:"msg",text:"기준 지점: "+an.join(" · ")+". 저장(앱에 올리기·파일로 저장)할 때 시각과 메모의 시간표 줄을 이 규칙으로 다시 써요. 쉬는 시간·출발 시각은 그대로. 기준 지점은 지점 탭에서 바꿔요."}));
     var ss=h("select",null,[h("option",{value:"ele",text:"고도로 (오르막에 시간 더)"}),h("option",{value:"km",text:"거리로 (고르게)"})]);ss.value=sp;
     ss.onchange=function(){push();if(!META.extra)META.extra={};META.extra.plan=Object.assign({},META.extra.plan||{},{split:ss.value});applyRule();renderPanels();};
     p.appendChild(h("div",{cls:"g2"},[h("label",{cls:"f"},["사이 지점 시각 나누기",ss]),h("button",{cls:"pri",style:"align-self:end",text:"규칙으로 지금 계산",onclick:function(){if(!applyRule())toast("바뀐 게 없어요");else renderPanels();}})]));}
-  p.appendChild(h("h3",{text:"고도 기준 시간 계산 (내 페이스)"}));
+  p.appendChild(h("h4",{text:"고도로 계산 (내 페이스)"}));
   var mst=h("input",{type:"time",value:normT(CP[0].arrive)||"09:00"}),mkm=h("input",{type:"checkbox",style:"width:auto"});mkm.checked=true;
   p.appendChild(h("p",{cls:"msg",text:hpPaceTxt(PACE)+" · 고정(도로) 구간은 1km당 "+hpPace(PACE).roadKm+"분보다 빠르게 잡지 않아요. 쉬는 시간·컷오프·마감은 그대로 둬요. 숫자는 기록 탭 '내 페이스'에서 바꿔요."}));
   p.appendChild(h("div",{cls:"g2"},[h("label",{cls:"f"},["출발",mst]),h("label",{style:"display:flex;gap:6px;align-items:center;align-self:end"},[mkm,"km도 경로 길이로 바꿈"])]));
   p.appendChild(h("div",{cls:"row"},[h("button",{cls:"pri",text:"고도로 시각 다시 계산",onclick:function(){if(isOfficial()&&!confirm("공식 시간·기록 기준 코스예요(고도 모델 코스가 아님). 내 페이스 식으로 시각을 전부 다시 계산할까요?"))return;recalcModel({km:mkm.checked,times:true,start:mst.value});}}),
     h("button",{text:"km·오름/내림만",title:"시각은 그대로 두고 지점 km와 구간별 오름/내림만 다시 계산",onclick:function(){recalcModel({km:mkm.checked,times:false});}})]));
   if(routeChanged())p.appendChild(h("p",{cls:"msg",style:"color:#b45309",text:"경로가 바뀌었어요. 위 버튼으로 다시 계산하거나, 저장할 때 물어봐요."}));
-  p.appendChild(h("h3",{text:"시속 하나로 채우기 (고도 무시)"}));
+  var qk=h("details",{cls:"more"},[h("summary",{text:"고도를 무시하고 시속 하나로 채우기"})]);p.appendChild(qk);
   var st=h("input",{type:"time",value:CP[0].arrive||"08:00"}),sp=h("input",{type:"number",step:"0.1",min:"0.5",value:"2.5"}),ac=h("input",{type:"number",step:"1",min:"0",value:"0"});
-  p.appendChild(h("div",{cls:"g3"},[h("label",{cls:"f"},["출발",st]),h("label",{cls:"f"},["시속(km)",sp]),h("label",{cls:"f"},["지점 휴식(분)",ac])]));
-  p.appendChild(speedBar());
-  p.appendChild(h("button",{text:"도착 시각 채우기",onclick:function(){var t=hm(st.value),v=+sp.value,rest=+ac.value||0;if(t==null||!(v>0))return;push();var cur=t;
+  qk.appendChild(h("div",{cls:"g3"},[h("label",{cls:"f"},["출발",st]),h("label",{cls:"f"},["시속(km)",sp]),h("label",{cls:"f"},["지점 휴식(분)",ac])]));
+  qk.appendChild(speedBar());
+  qk.appendChild(h("button",{text:"도착 시각 채우기",onclick:function(){var t=hm(st.value),v=+sp.value,rest=+ac.value||0;if(t==null||!(v>0))return;push();var cur=t;
     CP.forEach(function(c,i){if(i){cur+=(c.km-CP[i-1].km)/v*60;}c.arrive=fmt(cur);if(i&&i<CP.length-1&&rest){c.depart=fmt(cur+rest);cur+=rest;}else if(i)c.depart="";});renderPanels();drawCps();toast("도착 시각을 다시 채웠어요");}}));
   var pr=problems();if(pr.e.length||pr.w.length)p.appendChild(h("div",{cls:"box"},pr.e.map(function(t){return h("p",{cls:"msg err",text:"✕ "+t});}).concat(pr.w.map(function(t){return h("p",{cls:"msg bad",text:"△ "+t});}))));
   var en=estNotice();if(en)p.appendChild(en);
@@ -4137,7 +4139,6 @@ function tgtPanel(p){
 // 지점 i 로 들어가는 구간의 예상(계획) 평균 속도 = 거리 ÷ (i 도착 − 이전 지점 출발) — 앱과 같은 계산
 function segKmh(i){return hpSegKmh(CP,i);}
 // 구간 속도 편집 (앱과 같은 규칙): i 도착을 다시 계산하고 뒤 지점을 같은 만큼 옮김 · 쉬는 시간 유지 · 컷오프/마감은 고정
-function shiftFrom(i,dt){hpShiftFrom(CP,i,dt);}
 function setSpeed(i,v){if(hpSetSpeed(CP,i,v))return true;toast("앞 지점 시각과 km를 먼저 넣으세요");return false;}
 function scaleAll(f){hpScaleAll(CP,f);}
 function timeWarns(){var w=[];CP.forEach(function(c){var cu=hm(normT(c.cutoff));if(cu==null)return;var t=hm(normT(c.cutoffBy==="depart"?(c.depart||c.arrive):c.arrive));if(t!=null&&t>cu)w.push("'"+c.name+"' 컷오프 "+c.cutoff+"("+(c.cutoffBy==="depart"?"출발":"도착")+") 넘음 · 계획 "+fmt(t)+" (+"+(t-cu)+"분)");});
@@ -4157,14 +4158,20 @@ function chkRun(){if(!META)return null;try{return hpCourseCheck(toPublic(),CAT&&
 function chkGo(x){if(!x||x.i<0||!CP[x.i])return;select("cp",x.i);try{var p=cpLL(x.i);if(p)map.panTo(p);}catch(e){}}
 function chkNext(){var r=chkRun();if(!r)return keyNo("코스를 먼저 여세요");var L=r.items.filter(function(x){return x.i>=0&&x.lv!=="info";});
   if(!L.length){toast("코스 점검: 고칠 곳 없음");return;}CHK_I=(CHK_I+1)%L.length;chkGo(L[CHK_I]);toast((CHK_I+1)+"/"+L.length+" · "+L[CHK_I].t,4000);}
+// 지점 km 와 지도에 그린 경로 길이가 다를 때만 알려 줌
+function drawnDiff(km){var m=0;SEG.forEach(function(s){m+=lenM(s);});return m&&Math.abs(m/1000-km)>=0.1?"그린 경로 "+(m/1000).toFixed(1)+"km":"";}
 function chkPanel(p){if(!META)return;var pub;try{pub=toPublic();}catch(e){return;}var s=hpCourseSum(pub),r=chkRun();
   if(s){var tg=CAT&&CAT.targets?hpPassTargets(pub.track&&pub.track.length?pub.track:[],CAT.targets):[],tn=tg.map(function(id){var t=CAT.targets[id];return t.n+(t.sub?" "+t.sub:"");});
     function sumT(k,v,sb){return h("div",{cls:"sumt"},[h("small",{text:k}),h("b",{text:v}),sb?h("small",{text:sb}):null]);}
-    p.appendChild(h("div",{cls:"sumg",id:"crsSum"},[sumT("거리",(+s.km).toFixed(1)+"km",s.up!=null?"↑ "+s.up+" ↓ "+s.dn+"m":""),sumT("총 시간",hpTileT(s.total),"이동 "+hpHM(s.move)+" + 휴식 "+hpHM(s.rest)),
+    p.appendChild(h("div",{cls:"sumg",id:"crsSum"},[sumT("거리",(+s.km).toFixed(1)+"km",[s.up!=null?"↑ "+s.up+" ↓ "+s.dn+"m":"",drawnDiff(s.km),"지점 "+CP.length].filter(Boolean).join(" · ")),sumT("총 시간",hpTileT(s.total),"이동 "+hpHM(s.move)+" + 휴식 "+hpHM(s.rest)),
       sumT("평균 속도",(s.kmh||"–")+"km/h","휴식 포함 · 이동만 "+(s.kmhMove||"–")),sumT("인증 지점",tg.length+"곳",tn.length?tn.slice(0,2).join(", ")+(tn.length>2?" 외 "+(tn.length-2):""):"지나는 곳 없음")]));}
-  if(!r)return;var box=h("div",{cls:"chk",id:"crsChk"},[h("div",{cls:"chkh"},[h("b",{text:"코스 점검"}),h("small",{text:r.bad||r.warn?"고칠 곳 "+r.bad+(r.warn?" · 확인 "+r.warn:""):"고칠 곳 없음"}),h("small",{text:"K: 다음 고칠 곳"})])]);
-  r.items.forEach(function(x){box.appendChild(h("div",{cls:"chki "+x.lv},[h("span",{cls:"chkic",text:x.lv==="bad"?"⚠":x.lv==="warn"?"!":"ⓘ"}),h("span",{cls:"chkt"},[document.createTextNode(x.t)].concat(x.sub?[h("small",{text:x.sub})]:[])),
+  if(!r)return;var box=h("div",{cls:"chkbox",id:"crsChk"},[h("div",{cls:"chkh"},[h("b",{text:"코스 점검"}),h("small",{text:r.bad||r.warn?"고칠 곳 "+r.bad+(r.warn?" · 확인 "+r.warn:""):"고칠 곳 없음"}),h("small",{text:"K: 다음 고칠 곳"})])]);
+  // v1.26 (제안 46): 고칠 곳은 바로, 참고 안내(성긴 구간·날짜 등)는 접어서 — 입력 칸이 아래로 밀리지 않게. 펼침은 기억(ce.chkInfo)
+  var inf=r.items.filter(function(x){return x.lv==="info";}),ibox=inf.length?h("details",{cls:"more",id:"chkInfo"},[h("summary",{text:"참고할 점 "+inf.length+"개"+(inf.some(function(x){return x.k==="sparse";})?" (지점을 넣으면 좋은 곳 "+inf.filter(function(x){return x.k==="sparse";}).length+")":"")})]):null;
+  if(ibox){ibox.open=ls("ce.chkInfo")==="1";ibox.addEventListener("toggle",function(){ls("ce.chkInfo",ibox.open?"1":"");});}
+  r.items.forEach(function(x){(x.lv==="info"?ibox:box).appendChild(h("div",{cls:"chki "+x.lv},[h("span",{cls:"chkic",text:x.lv==="bad"?"⚠":x.lv==="warn"?"!":"ⓘ"}),h("span",{cls:"chkt"},[document.createTextNode(x.t)].concat(x.sub?[h("small",{text:x.sub})]:[])),
     x.k==="sparse"&&x.lat!=null?h("button",{cls:"sm",text:"넣기",title:"이 자리에 지점 넣기 (이름은 지도 이름, 없으면 고도로 무명봉·안부)",onclick:function(){chkAdd(x);}}):x.i>=0?h("button",{cls:"sm",text:"보기",onclick:function(){chkGo(x);}}):null]));});
+  if(ibox)box.appendChild(ibox);
   if(r.ok.length)box.appendChild(h("div",{cls:"chki ok"},[h("span",{cls:"chkic",text:"✓"}),h("span",{cls:"chkt",text:r.ok.join(" · ")})]));
   p.appendChild(box);}
 // 제안 3: 성긴 구간에 지점 넣기 — 지도에서 지점 추가와 같은 acInsert(이름: OSM 이름 → 고도로 무명봉·안부, 시각은 그 구간을 고도로 나눔)
@@ -4284,15 +4291,28 @@ function connect(){REPO_MSG="불러오는 중…";renderRepo();
   .catch(function(e){REPO_MSG="연결 실패: "+e.message;renderRepo();});}
 function setCatalog(c,sha){CAT=c;CAT_SHA=sha;CAT_DIRTY={};drawTgts();renderCourse();}
 function openCloud(path,name){if(dirty&&!confirm("저장 안 한 변경이 있어요. 버리고 열까요?"))return;toast("불러오는 중…");
-  ghGetJson(path).then(function(r){if(r.missing)throw new Error("파일이 없어요");dirty=false;loadCourse(r.data,"저장소: "+path);showTab("course");}).catch(function(e){toast(e.message,5000);});}
+  ghGetJson(path).then(function(r){if(r.missing)throw new Error("파일이 없어요");dirty=false;loadCourse(r.data,"저장소: "+path);BASE={id:META.id,sha:r.sha,at:Date.now()};showTab("course");}).catch(function(e){toast(e.message,5000);});}
+// v1.26 (2026-12-22 제안 36): 연 뒤에 저장소의 같은 코스가 바뀌었으면(앱·Claude·다른 창) 올리기 전에 물어봄 — 자동 정리·계절 점검 커밋만 있으면 묻지 않음
+// BASE = 지금 편집 중인 내용의 바탕 {id, sha: 저장소에서 연(또는 마지막으로 올린) 파일, at: 그때}. 파일·앱에서 연 코스는 sha 없이 파일의 updatedAt 기준
+var BASE=null;
+function ghCommits(path){return fetch("https://api.github.com/repos/"+REPO+"/commits?per_page=10&path="+encodeURIComponent(path)+"&t="+Date.now(),{cache:"no-store",headers:Object.assign({"Accept":"application/vnd.github+json"},TOKEN?{"Authorization":"Bearer "+TOKEN}:{})})
+  .then(function(r){return r.ok?r.json():null;}).catch(function(){return null;});}
+function newerInRepo(path,r){if(!(r.ok&&r.j&&r.j.sha))return Promise.resolve(null);var B=BASE&&BASE.id===META.id?BASE:{at:0};
+  if(B.sha&&B.sha===r.j.sha)return Promise.resolve(null);
+  var up=0;try{up=+JSON.parse(b64d(r.j.content)).updatedAt||0;}catch(e){}
+  if(!B.sha&&up<=B.at)return Promise.resolve(null);
+  return ghCommits(path).then(function(L){if(!Array.isArray(L))return {t:up,m:""};
+    var c=L.map(function(x){return {t:Date.parse(x.commit.committer.date),m:String(x.commit.message||"").split("\n")[0]};}).filter(function(x){return x.t>B.at&&!/^(자동 정리|계절 점검)/.test(x.m);})[0];return c||null;});}
 function upload(){if(!META)return;beforeSave().then(upload2,function(e){toast(e.message,8000);});}
 function upload2(){
   if(!META)return;var pr=problems();if(pr.e.length){toast("올릴 수 없어요: "+pr.e[0],6000);showTab("course");return;}
   if(!TOKEN){toast("저장소 탭에서 토큰을 먼저 넣으세요");showTab("repo");return;}
   if(pr.w.length&&!confirm("확인할 점이 있어요:\n- "+pr.w.join("\n- ")+"\n\n그래도 올릴까요?"))return;
   chkToast();META.updatedAt=Date.now();var body=toPublic(),path=CS_DIR+String(META.id).replace(/[^\w.-]+/g,"_")+".json";$("upB").disabled=true;$("upB").textContent="올리는 중…";
-  function step(retry){return gh("GET",path).then(function(r){var sha=r.ok&&r.j?r.j.sha:null;return ghPutJson(path,body,"코스 편집기: "+META.name,sha);})
-    .then(function(){return ghGetJson(CS_DIR+"index.json");}).then(function(ix){var data=ix.missing?{format:"hikepace-cloud-courses",version:1,courses:[]}:ix.data;
+  function step(retry){return gh("GET",path).then(function(r){var sha=r.ok&&r.j?r.j.sha:null;
+      return newerInRepo(path,r).then(function(n){if(n&&!confirm("이 코스를 연 뒤에 저장소에서 바뀐 내용이 있어요.\n\n"+(n.t?new Date(n.t).toLocaleString("ko-KR"):"")+(n.m?" · "+n.m:"")+"\n\n지금 편집한 내용으로 덮어쓸까요? 취소하면 올리지 않아요(편집한 내용은 그대로 남아요)."))throw Object.assign(new Error("올리지 않았어요. '파일로 저장'해 두고 저장소 탭에서 다시 열어 비교해 보세요"),{keep:true});
+        return ghPutJson(path,body,"코스 편집기: "+META.name,sha);});})
+    .then(function(sha){BASE={id:META.id,sha:sha||null,at:Date.now()};return ghGetJson(CS_DIR+"index.json");}).then(function(ix){var data=ix.missing?{format:"hikepace-cloud-courses",version:1,courses:[]}:ix.data;
       if(Array.isArray(data.deleted))data.deleted=data.deleted.filter(function(x){return x&&x.id!==META.id;});
       var prevE=(data.courses||[]).filter(function(e){return e.id===META.id;})[0];
       data.courses=(data.courses||[]).filter(function(e){return e.id!==META.id;}).concat([indexEntry(toPublic(),path,"pc",prevE)])
@@ -4301,7 +4321,7 @@ function upload2(){
     .catch(function(e){if(e.status===409&&!retry)return step(true);throw e;});}
   step(false).then(function(){dirty=false;lastSaved=new Date().toLocaleTimeString("ko-KR",{hour:"2-digit",minute:"2-digit"});setDirty(false);renderRepo();
     toast("올렸어요 · 앱을 열거나 설정 → 'PC 코스 편집기 동기화 → 지금 동기화'를 누르면 반영돼요",7000);})
-  .catch(function(e){toast("올리기 실패: "+e.message,7000);}).then(function(){$("upB").disabled=false;$("upB").textContent="앱에 올리기";});}
+  .catch(function(e){toast((e.keep?"":"올리기 실패: ")+e.message,7000);}).then(function(){$("upB").disabled=false;$("upB").textContent="앱에 올리기";});}
 // 앱 코스 삭제: 파일을 지우고 목록(index.json)의 deleted 에 남겨서 앱(v6.4+)도 지우게 한다
 function delCloud(e){if(!TOKEN){toast("저장소 탭에서 토큰을 먼저 넣으세요");return;}
   if(!confirm("'"+e.name+"' 코스를 앱 코스에서 삭제할까요?\n앱도 다음 동기화 때 이 코스를 지워요. 되돌릴 수 없어요."))return;
@@ -4352,21 +4372,24 @@ function tgMoveWrite(plan){var now=Date.now();
       data.courses.sort(function(a,b){return String(a.name).localeCompare(String(b.name),"ko");});data.updated=now;
       return ghPutJson(CS_DIR+"index.json",data,"코스 편집기: 인증 지점 옮김 · 코스 "+plan.length+"개",ix.sha).then(function(){if(LIST)LIST.cloud=data.courses;});})
       .catch(function(e){if(e.status===409&&!retry)return step(true);throw e;});}return step(false);})
-  .then(function(){plan.forEach(function(x){if(!META||META.id!==x.course.id)return;x.cps.forEach(function(i){if(CP[i]){CP[i].lat=x.course.checkpoints[i].lat;CP[i].lon=x.course.checkpoints[i].lon;}});META.updatedAt=now;drawAll();});
+  .then(function(){plan.forEach(function(x){if(!META||META.id!==x.course.id)return;x.cps.forEach(function(i){if(CP[i]){CP[i].lat=x.course.checkpoints[i].lat;CP[i].lon=x.course.checkpoints[i].lon;}});META.updatedAt=now;BASE={id:META.id,sha:null,at:Date.now()};drawAll();});
     return plan.length;});}
 function renderRepo(){var p=$("p-repo");p.textContent="";
   var ri=h("input",{value:REPO,placeholder:"아이디/저장소"}),ti=h("input",{type:"password",value:TOKEN,placeholder:"github_pat_…"});
-  p.appendChild(h("label",{cls:"f"},["저장소 (앱 설정의 '산 목록 저장소'와 같게)",ri]));
-  p.appendChild(h("label",{cls:"f"},["GitHub 토큰 (이 PC 브라우저에만 저장)",ti]));
-  p.appendChild(h("div",{cls:"row"},[h("button",{cls:"pri",text:"연결 · 목록 불러오기",onclick:function(){REPO=ri.value.trim();TOKEN=ti.value.trim();ls("ce.repo",REPO);ls("ce.token",TOKEN);connect();}}),
+  // v1.26 (제안 47): 연결되면 저장소·토큰·네이버 키 칸을 접어 코스 목록이 바로 보이게
+  var CX=h("details",{id:"repoCx"},[h("summary",{text:LIST?"연결 설정 (저장소 · 토큰 · 네이버 키)":"저장소 연결"})]),cx=h("div");CX.open=!LIST||/실패/.test(REPO_MSG);CX.appendChild(cx);
+  cx.appendChild(h("label",{cls:"f"},["저장소 (앱 설정의 '산 목록 저장소'와 같게)",ri]));
+  cx.appendChild(h("label",{cls:"f"},["GitHub 토큰 (이 PC 브라우저에만 저장)",ti]));
+  cx.appendChild(h("div",{cls:"row"},[h("button",{cls:"pri",text:"연결 · 목록 불러오기",onclick:function(){REPO=ri.value.trim();TOKEN=ti.value.trim();ls("ce.repo",REPO);ls("ce.token",TOKEN);connect();}}),
     h("button",{text:"토큰 지우기",onclick:function(){TOKEN="";ls("ce.token","");renderRepo();}})]));
   if(REPO_MSG)p.appendChild(h("p",{cls:/실패/.test(REPO_MSG)?"msg err":"msg ok",text:REPO_MSG}));
   var nk=h("input",{value:ls("ce.naverKey")||"",placeholder:"네이버 지도 Client ID (배경 지도용, 선택)"});nk.onchange=function(){ls("ce.naverKey",nk.value.trim());naverJs=null;};
-  p.appendChild(h("label",{cls:"f"},["네이버 지도 Client ID · Web 서비스 URL에 "+(location.protocol==="file:"?"(웹 주소로 열어야 해요)":location.origin)+" 등록 필요",nk]));
-  p.appendChild(h("details",null,[h("summary",{cls:"msg",text:"토큰 만들기"}),h("ol",{cls:"msg",style:"padding-left:18px"},[
+  cx.appendChild(h("label",{cls:"f"},["네이버 지도 Client ID · Web 서비스 URL에 "+(location.protocol==="file:"?"(웹 주소로 열어야 해요)":location.origin)+" 등록 필요",nk]));
+  cx.appendChild(h("details",null,[h("summary",{cls:"msg",text:"토큰 만들기"}),h("ol",{cls:"msg",style:"padding-left:18px"},[
     h("li",{text:"github.com/settings/personal-access-tokens → Generate new token (Fine-grained)"}),
     h("li",{text:"Repository access: Only select repositories → "+REPO.split("/")[1]}),
     h("li",{text:"Permissions → Contents: Read and write"}),h("li",{text:"만든 github_pat_… 를 위 칸에 붙여넣기 (앱에 넣은 토큰을 써도 돼요)"})])]));
+  p.appendChild(CX);
   if(!LIST)return;
   var emptyMsg=LIST.cloud.length?null:h("p",{cls:"msg",text:"아직 없어요. 새 앱(v5.9)을 열면 앱의 코스가 여기로 올라와요."});
   // 앱 코스 (v8.5 코스 트리): 분류 › 프로그램 › [시·도] › 산 › 코스 · 대간·정맥·둘레길은 프로그램 › 코스 · 검색 · 보기(트리/최근 고친 순/다가오는 산행)
@@ -4393,7 +4416,7 @@ function renderRepo(){var p=$("p-repo");p.textContent="";
     var showAll=ls("ce.treeAll")==="1",T=hpCourseTree(all,CAT.programs||[],CAT.targets,{q:q,all:showAll});
     if(q)b1.appendChild(h("p",{cls:"msg",text:"'"+q+"' · 코스 "+T.n+"개"}));
     T.cats.forEach(function(cg){b1.appendChild(h("div",{cls:"cathd",text:cg.n}));
-      cg.progs.forEach(function(P){var p=P.p,d=fold("p:"+p.id,[h("b",{text:"🏅 "+p.n}),h("small",{cls:"msg",text:"  코스 "+P.courses+" · 계획 "+P.plan+"/"+P.total})],P.courses>0&&P.courses<=12,q);
+      cg.progs.forEach(function(P){var p=P.p,d=fold("p:"+p.id,[h("b",{text:p.n}),h("small",{cls:"msg",text:"  코스 "+P.courses+" · 계획 "+P.plan+"/"+P.total})],P.courses>0&&P.courses<=12,q);
         if(P.trail){var ln=(LIST.lines||[]).filter(function(x){return x.prog===p.id;})[0];
           if(ln)d.appendChild(h("p",{cls:"msg",style:"padding-left:14px",text:"🧭 정맥 전체 길 "+ln.km+"km (cloud/lines/"+ln.id+".json) · 앱 '이어서 하기'에서 그날 코스를 만들 때 써요. 구간 코스를 고친 뒤에는 python3 tools/build_line.py 로 다시 만들어요."}));
           if(!P.list.length)d.appendChild(h("p",{cls:"msg",text:"아직 코스가 없어요."}));
@@ -4415,7 +4438,7 @@ function renderRepo(){var p=$("p-repo");p.textContent="";
     if(!T.n&&q)b1.appendChild(h("p",{cls:"msg",text:"맞는 코스가 없어요."}));}
   var qi=h("input",{type:"search",value:ls("ce.repoQ")||"",placeholder:"산·인증 봉우리·지점·코스·지역 (예: 천왕봉, ㅈㄹㅅ, 함양)"});qi.addEventListener("input",function(){ls("ce.repoQ",qi.value);drawList();});
   var seg=h("div",{cls:"row seg"},[["tree","트리"],["map","산 지도"],["recent","최근 고친 순"],["soon","다가오는 산행"]].map(function(x){return h("button",{cls:x[0]===RV?"on":"",text:x[1],onclick:function(){ls("ce.repoView",x[0]);renderRepo();}});})
-    .concat(RV==="tree"&&CAT?[cbx("코스 없는 산도",ls("ce.treeAll")==="1",function(v){ls("ce.treeAll",v?"1":"");drawList();})]:[]));
+    .concat(RV==="tree"&&CAT?[cbx("코스 없는 산도 보기",ls("ce.treeAll")==="1",function(v){ls("ce.treeAll",v?"1":"");drawList();})]:[]));
   b1=h("div",{cls:"list"});var b1wrap=h("div",null,[qi,seg,b1]);drawList();
   // 앱 코스: 기본은 펼침 (접어 두면 이 PC에 기억)
   var det1=h("details",{cls:"fold"},[h("summary",{text:"앱 코스 (cloud/courses) · "+LIST.cloud.length}),emptyMsg,b1wrap]);
@@ -4543,7 +4566,7 @@ var KEYS=[
  {k:"G",g:"GPX",l:"다음 차이 곳 보기 (GPX 탭 목록 차례로)",fn:function(){gaNext();}},{k:"Shift+G",g:"GPX",l:"두 점 찍어 그 사이만 GPX로",b:"=두 점 찍어 그 사이만 GPX로",fn:function(){startGpxRange();}},
  {k:"Alt+끌기",g:"GPX",l:"점을 놓을 때 GPX 에 안 붙게",info:1},
  {k:"R",g:"계산",l:"시각 다시 계산 (공식 시간 규칙 코스는 규칙으로)",b:"=고도로 시각 다시 계산",fn:function(){if(!META)return keyNo("코스를 먼저 여세요");if(hasRule()){applyRule();renderPanels();return;}var b=keyBtn("=고도로 시각 다시 계산");if(b&&!b.disabled)b.click();else keyNo();}},
- {k:"K",g:"보기",l:"코스 점검: 다음 고칠 곳으로",fn:function(){chkNext();}},{k:"F",g:"보기",l:"코스 전체 보기 (지도 맞추기)",b:"=지도 맞추기",fn:function(){if(!META)return keyNo("코스를 먼저 여세요");fitAll();}},
+ {k:"K",g:"보기",l:"코스 점검: 다음 고칠 곳으로",fn:function(){chkNext();}},{k:"F",g:"보기",l:"코스 전체 보기",b:"=코스 전체 보기",fn:function(){if(!META)return keyNo("코스를 먼저 여세요");fitAll();}},
  {k:"Ctrl+Z",s:"^Z",g:"공통",l:"되돌리기",b:"#undoB"},{k:"Ctrl+Y",s:"^Y",g:"공통",l:"다시 하기 (Ctrl+Shift+Z)",b:"#redoB"},
  {k:"Esc",g:"공통",l:"모드·카드 닫기 (지점 추가·그리기·점 편집 끝내기)",info:1},
  {k:"?",g:"공통",l:"단축키 카드 열기·닫기",fn:function(){keyCard();}},{k:"F1",g:"공통",l:"도움말 탭",b:"#helpB"},
