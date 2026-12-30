@@ -3604,7 +3604,8 @@ function calibrate(raw,cps){
   else{var tot=g[g.length-1],want=cps.length?cps[cps.length-1].km:0,sc=(want>0&&tot>0&&want/tot>0.6&&want/tot<1.6)?want/tot:1;map=function(v){return v*sc;};}
   return pts.map(function(p,i){return [p[0],p[1],map(g[i]),p[3]];});
 }
-function trackAt(tr,k){if(k<=tr[0][2])return [tr[0][0],tr[0][1],tr[0][3]];for(var i=1;i<tr.length;i++){if(k<=tr[i][2]){var a=tr[i-1],b=tr[i],f=(k-a[2])/((b[2]-a[2])||1);return [a[0]+f*(b[0]-a[0]),a[1]+f*(b[1]-a[1]),a[3]];}}var L=tr[tr.length-1];return [L[0],L[1],L[3]];}
+// 고도도 앞뒤 점 사이로 보간(2026-12-30: 앞 점 고도를 그대로 넣어 열 때마다 정상 지점 고도가 한 점 앞 값으로 낮아졌음)
+function trackAt(tr,k){if(k<=tr[0][2])return [tr[0][0],tr[0][1],tr[0][3]];for(var i=1;i<tr.length;i++){if(k<=tr[i][2]){var a=tr[i-1],b=tr[i],f=(k-a[2])/((b[2]-a[2])||1);return [a[0]+f*(b[0]-a[0]),a[1]+f*(b[1]-a[1]),a[3]==null||b[3]==null?(f>=1?b[3]:a[3]):+a[3]+f*(b[3]-a[3])];}}var L=tr[tr.length-1];return [L[0],L[1],L[3]];}
 function buildSegs(tr){
   var out=[];
   for(var i=0;i<CP.length-1;i++){var a=CP[i],b=CP[i+1];
@@ -4077,7 +4078,7 @@ map.on("click",function(ev){if(mode)return onMapClick(ev);if(NW&&NW.mt){nwClick(
 
 // ============ 편집 동작 ============
 function splitAt(i,ll,o){ // 구간 i 위의 점에 새 지점 추가 · o {name,lat,lon,peak,radiusKm,note,quiet} (v9.5 지점 추가 모드)
-  var s=SEG[i],r=nearestOn(s,ll,1);if(!r)return null;push();
+  var s=SEG[i],r=o&&o.at||nearestOn(s,ll,1);if(!r)return null;push(); // o.at: 겹치는 길에서 정해 둔 자리
   var g=lenM(s.slice(0,r.i).concat([[r.ll[0],r.ll[1]]])),G=lenM(s)||1,a=CP[i],b=CP[i+1],km=+(a.km+(b.km-a.km)*g/G).toFixed(2);
   var ta=hm(a.depart||a.arrive),tb=hm(b.arrive),ar=ta!=null&&tb!=null?fmt(ta+(tb-ta)*g/G):"";
   var nc={name:"새 지점",km:km,arrive:ar,depart:"",note:"",peak:false,radiusKm:0.05,cutoff:"",cutoffBy:"arrive",cutoffAction:"",route:a.route,lat:r6(r.ll[0]),lon:r6(r.ll[1])};
@@ -4100,7 +4101,7 @@ function setModebar(html,btns){var mb=$("modebar");mb.innerHTML="";if(!html){mb.
 // 점 편집 막대(왼쪽 위)와 모드 안내(가운데 위)가 겹치지 않게 안내를 아래로 내림
 function layoutBars(){var mb=$("modebar"),pb=$("ptbar");mb.style.top=(pb.style.display==="flex"?pb.offsetTop+pb.offsetHeight+8:10)+"px";}
 function endMode(){mode=null;gDraw.clearLayers();setModebar(null);map.getContainer().style.cursor="";drawAll();renderPanels();}
-function startAddCp(){if(!META)return;endMode();mode={k:"addcp",added:[]};drawEdit();drawCps();renderPanels();map.getContainer().style.cursor="crosshair";acBar();acPaint();acLoad();}
+function startAddCp(){if(!META)return;endMode();mode={k:"addcp",added:[],pref:sel.t==="seg"&&CP[sel.i+1]?{a:CP[sel.i],b:CP[sel.i+1]}:null};drawEdit();drawCps();renderPanels();map.getContainer().style.cursor="crosshair";acBar();acPaint();acLoad();}
 var drawFollow=ls("ce.follow")!=="0";
 function startDraw(i){if(!META)return;endMode();var pa=segEnds(i)[0];if(!pa){toast("구간 시작 지점 위치가 없어요");return;}
   mode={k:"draw",i:i,pts:[[pa[0],pa[1],null]],steps:[]};map.getContainer().style.cursor="crosshair";sel={t:"seg",i:i};drawAll();
@@ -4125,7 +4126,27 @@ function onMapClick(ev){var ll=[ev.latlng.lat,ev.latlng.lng];
 // 시각: 원래 구간(앞 지점→뒤 지점) 시간을 고도(내 페이스 식) 비율로 나눠 넣음 → 코스 전체 시간·다른 지점 시각은 그대로
 var AC_POI={box:null,list:null,load:""};
 function acRoutePts(){var a=[];SEG.forEach(function(s){s.forEach(function(p){a.push(p);});});return a;}
-function acNearSeg(ll){var best=null;SEG.forEach(function(s,i){if(s.length<2)return;var r=nearestOn(s,ll,1);if(r&&(!best||r.d<best.d))best={i:i,d:r.d,ll:r.ll};});return best;}
+// 겹치는 길(왕복)에서 어느 쪽인지 (2026-12-30: 점검 '넣기'가 가는 길 대신 복귀 길에 자꾸 들어가던 일)
+// 경로가 ll 의 tol(m) 안을 지나는 곳마다 하나: [{i 구간, km, d, ll, at(splitAt 에 넘길 자리)}] km 순
+function acPasses(ll,tol){var R=[];SEG.forEach(function(s,j){if(!s||s.length<2||!CP[j]||!CP[j+1])return;var G=lenM(s)||1,g=0,run=null,a=+CP[j].km,b=+CP[j+1].km;
+    for(var i=1;i<s.length;i++){var r=projSeg(ll,s[i-1],s[i]),L=hav(s[i-1],s[i]);if(r.d<=tol){if(!run){run={i:j,d:Infinity};R.push(run);}if(r.d<run.d){run.d=r.d;run.ll=r.ll;run.km=a+(b-a)*(g+r.t*L)/G;run.at={i:i,t:r.t,d:r.d,ll:r.ll};}}else run=null;g+=L;}});
+  return R.reduce(function(o,x){var p=o[o.length-1];if(p&&Math.abs(p.km-x.km)<0.06){if(x.d<p.d)o[o.length-1]=x;}else o.push(x);return o;},[]);}
+function acCpAt(km,gap){return CP.filter(function(c){return Math.abs(+c.km-km)<gap;})[0]||null;}
+// 구간 j 안에서 ll 자리(같은 구간을 두 번 지나면 km 에 가까운 쪽)
+function acOnSeg(j,ll,km){var s=SEG[j],n=s&&s.length>1?nearestOn(s,ll,1):null;if(!n)return null;var L=acPasses(ll,n.d+15).filter(function(x){return x.i===j;});
+  if(!L.length)return {i:j,d:n.d,ll:n.ll,at:n,km:null};return L.sort(function(a,b){return km==null?a.d-b.d:Math.abs(a.km-km)-Math.abs(b.km-km);})[0];}
+// 가장 가까운 구간. 겹치는 길이면 ① 지점 추가를 켤 때 고른 구간 ② 아직 그 자리에 지점이 없는 쪽 ③ 먼저 지나는 쪽(가는 길)
+function acNearSeg(ll){var best=null;SEG.forEach(function(s,i){if(s.length<2)return;var r=nearestOn(s,ll,1);if(r&&(!best||r.d<best.d))best={i:i,d:r.d,ll:r.ll,at:r};});if(!best||best.d>300)return best;
+  function pickP(L){return L.filter(function(x){return !acCpAt(x.km,0.05);})[0]||L[0];}
+  var pf=mode&&mode.k==="addcp"&&mode.pref,ia=pf?CP.indexOf(pf.a):-1,ib=pf?CP.indexOf(pf.b):-1;
+  if(ia>=0&&ib>ia){var Q=acPasses(ll,best.d+15).filter(function(x){return x.i>=ia&&x.i<ib;});if(Q.length)return pickP(Q);}
+  var P=acPasses(ll,best.d+3);return P.length>1?pickP(P):best;}
+// 같은 자리를 다시 지나는데 지점이 없는 곳(왕복 코스의 반대편)
+function acTwin(c){var i=CP.indexOf(c),p=i<0?null:SEG[i]&&SEG[i][0]||cpLL(i);if(!p)return null;return acPasses([p[0],p[1]],20).filter(function(x){return Math.abs(x.km-c.km)>0.1&&!acCpAt(x.km,0.05);})[0]||null;}
+function acBase(n){return String(n||"").replace(/\s*\(복귀\)$/,"");}
+// 반대편에 짝 지점 넣기: 나중에 지나는 쪽 이름 뒤에 " (복귀)"
+function acPair(c,t){var b=acBase(c.name),nc=acInsert({src:"map",n:t.km>c.km?b+" (복귀)":b,lat:t.ll[0],lon:t.ll[1],peak:c.peak,note:c.note,rad:c.radiusKm,cll:[c.lat,c.lon],seg:t.i,km:t.km,gap:0.05});if(nc&&t.km<c.km)c.name=b+" (복귀)";return nc;}
+function acAddTwin(){var c=mode&&mode.k==="addcp"&&mode.last,t=c&&acTwin(c);if(!t)return keyNo("반대편에 넣을 자리가 없어요");delete c._auto;acDo(function(){return acPair(c,t);});}
 function acHasCp(t){return CP.some(function(c){return c.lat!=null&&hav([c.lat,c.lon],[t.lat,t.lon])<=Math.max(60,(+c.radiusKm||0)*1000);});}
 function acCatCands(){if(!CAT)return [];var pts=acRoutePts();if(!pts.length)return [];
   return hpPassTargets(pts,CAT.targets).filter(function(id){return !acHasCp(CAT.targets[id]);}).map(function(id){var t=CAT.targets[id],ll=[t.lat,t.lon],b=acNearSeg(ll),r=b?nearestOn(SEG[b.i],ll,1):null;
@@ -4148,6 +4169,7 @@ function acBar(){if(!mode||mode.k!=="addcp")return;var n=mode.n||0,cc=acCatCands
   if(last){var ni=h("input",{value:last.name,title:"방금 넣은 지점 이름 (고치고 Enter)",style:"width:10em;padding:3px 6px;font-size:12px;color:#111"});
     ni.onchange=function(){var v=ni.value.trim();if(!v||v===last.name)return;last.name=v;delete last._auto;setDirty(true);drawAll();renderPanels();acPaint();acBar();};
     ni.onkeydown=function(e){if(e.key==="Enter")ni.blur();if(e.key!=="Escape")e.stopPropagation();};btn.push(ni);}
+  if(last&&acTwin(last))btn.push(h("button",{id:"acTwinB",text:"↔ 반대편(복귀)에도 넣기",title:"같은 길을 다시 지나는 곳에 짝 지점 넣기",onclick:acAddTwin}));
   if(cc)btn.push(h("button",{text:"◆ 인증 지점 모두 넣기 ("+cc+")",onclick:acAddAllCat}));
   btn.push(h("button",{text:"마지막 취소",disabled:!(mode.hist&&mode.hist.length),onclick:acUndo}));
   btn.push(h("button",{cls:"pri",text:"완료",onclick:endMode}));
@@ -4168,25 +4190,31 @@ function acAddCat(id){var t=CAT&&CAT.targets[id];if(!t)return;if(acHasCp(t)){toa
 function acAddAllCat(){var ids=acCatCands();if(!ids.length)return;
   acDo(function(){return ids.map(function(id){var t=CAT.targets[id];return acHasCp(t)?null:acInsert({src:"cat",tid:id,n:tgtName(t),peak:true,lat:t.lat,lon:t.lon});});});}
 // 지점 하나 넣기: 경로 300m 안이면 그 자리에서 구간을 나누고(인증 지점·이름 있는 곳은 그 좌표), 멀면 출발 앞/도착 뒤에 붙임
-function acInsert(p){var ll=[p.lat,p.lon],b=acNearSeg(ll),on=b&&b.d<=300&&!p.end,off=b?b.d:0;
-  var big=p.src==="cat"||p.peak||p.k==="대피소·쉼터",rad=on&&big&&off>50?0.1:0.05;
-  var nt=p.src==="cat"?"◆ 인증: "+tgtProgs(p.tid).join(", "):p.k?p.k+(p.ele?" "+p.ele+"m":""):"";
-  if(rad>0.05)nt+=(nt?" · ":"")+"길에서 "+Math.round(off)+"m 떨어져 도착 반경 100m";
-  var o={name:p.n||"새 지점",peak:p.src==="cat"||!!p.peak,radiusKm:rad,note:nt,lat:p.lat,lon:p.lon,quiet:true},nc;
+// p.seg = 이 구간에(p.km 에 가까운 자리) · p.gap = 앞뒤 지점과 이만큼(km) 안이면 넣지 않음(기본 20m, 중복 막기)
+function acInsert(p){var ll=[p.lat,p.lon],b=p.seg!=null?acOnSeg(p.seg,ll,p.km):acNearSeg(ll),on=b&&b.d<=300&&!p.end,off=b?b.d:0;
+  if(on&&b.km==null){var q0=lenM(SEG[b.i])||1,q1=lenM(SEG[b.i].slice(0,b.at.i).concat([b.at.ll]));b.km=CP[b.i].km+(CP[b.i+1].km-CP[b.i].km)*q1/q0;}
+  if(on){var ex=[CP[b.i],CP[b.i+1]].filter(function(c){return Math.abs(c.km-b.km)<(p.gap||0.02);})[0];if(ex){toast("바로 옆("+Math.round(Math.abs(ex.km-b.km)*1000)+"m)에 '"+ex.name+"' 지점이 있어서 넣지 않았어요",4500);return null;}}
+  var big=p.src==="cat"||p.peak||p.k==="대피소·쉼터",rad=p.rad||(on&&big&&off>50?0.1:0.05);
+  var nt=p.src==="cat"?"◆ 인증: "+tgtProgs(p.tid).join(", "):p.k?p.k+(p.ele?" "+p.ele+"m":""):p.note||"";
+  if(rad>0.05&&!p.rad)nt+=(nt?" · ":"")+"길에서 "+Math.round(off)+"m 떨어져 도착 반경 100m";
+  var o={name:p.n||"새 지점",peak:p.src==="cat"||!!p.peak,radiusKm:rad,note:nt,lat:p.cll?p.cll[0]:p.lat,lon:p.cll?p.cll[1]:p.lon,quiet:true,at:b&&b.at},nc;
   if(on)nc=splitAt(b.i,b.ll,o);else{var d0=cpLL(0)?hav(ll,cpLL(0)):1e9,d1=cpLL(CP.length-1)?hav(ll,cpLL(CP.length-1)):1e9;nc=addCpEnd(ll,d0<d1,o);}
   if(nc&&!p.n){nc.name="지점 "+(CP.indexOf(nc)+1);nc._auto=nc.name;}
   return nc;}
 // 넣은 지점의 시각·오름/내림(고도) · 이름 없는 지점은 고도로 무명봉/안부
+// 경로에 SRTM 고도가 있으면(plan.ele "srtm", 구간 점이 모두 고도 있음) 그걸 100m 간격으로 — 이름(안부·무명봉)과 오름/내림이 코스 고도와 같게
+function acSegEle(s,n){var pl=META&&META.extra&&META.extra.plan;if(!pl||pl.ele!=="srtm"||s.some(function(p){return p[2]==null||!isFinite(p[2]);}))return null;var g=[0],i;for(i=1;i<s.length;i++)g.push(g[i-1]+hav(s[i-1],s[i]));
+  var out=[],k=1,T=g[g.length-1];for(i=0;i<n;i++){var m=i===n-1?T:Math.min(T,i*100);while(k<s.length-1&&g[k]<m)k++;var w=g[k]-g[k-1];out.push(+s[k-1][2]+(s[k][2]-s[k-1][2])*(w>0?(m-g[k-1])/w:1));}return out;}
 function acTimes(list){var asks=[],all=[];
-  list.forEach(function(c){var i=CP.indexOf(c);if(i<1||i>=CP.length-1||!SEG[i-1]||!SEG[i])return;var s1=resample(SEG[i-1],100),s2=resample(SEG[i],100);if(!s1.length||!s2.length)return;asks.push({c:c,s1:s1,s2:s2});all=all.concat(s1,s2);});
+  list.forEach(function(c){var i=CP.indexOf(c);if(i<1||i>=CP.length-1||!SEG[i-1]||!SEG[i])return;var s1=resample(SEG[i-1],100),s2=resample(SEG[i],100);if(!s1.length||!s2.length)return;var L1=acSegEle(SEG[i-1],s1.length),L2=acSegEle(SEG[i],s2.length),lo=L1&&L2;asks.push({c:c,s1:s1,s2:s2,e1:lo?L1:null,e2:lo?L2:null});if(!lo)all=all.concat(s1,s2);});
   if(!asks.length)return Promise.resolve(false);
-  return fetchEle(all).then(function(){var ch=0;asks.forEach(function(x){var c=x.c,i=CP.indexOf(c);if(i<1||i>=CP.length-1)return;var a=CP[i-1],b=CP[i+1];
-      var e1=x.s1.map(function(p){return ELE[eleKey(p)];}),e2=x.s2.map(function(p){return ELE[eleKey(p)];});if(e1.concat(e2).some(function(e){return e==null||!isFinite(e);}))return;
-      var c1=hpClimb(eleFix(e1)),c2=hpClimb(eleFix(e2)),w=META&&META.extra&&META.extra.plan||null;
+  return (all.length?fetchEle(all):Promise.resolve()).then(function(){var ch=0;asks.forEach(function(x){var c=x.c,i=CP.indexOf(c);if(i<1||i>=CP.length-1)return;var a=CP[i-1],b=CP[i+1];
+      var e1=x.e1||x.s1.map(function(p){return ELE[eleKey(p)];}),e2=x.e2||x.s2.map(function(p){return ELE[eleKey(p)];}),fx=x.e1?function(e){return e;}:eleFix;if(e1.concat(e2).some(function(e){return e==null||!isFinite(e);}))return;
+      var c1=hpClimb(fx(e1)),c2=hpClimb(fx(e2)),w=META&&META.extra&&META.extra.plan||null;
       var m1=hpLegMin(c.km-a.km,c1.up,c1.dn,PACE,a.route==="fixed",+c.rough>1?+c.rough:0,w),m2=hpLegMin(b.km-c.km,c2.up,c2.dn,PACE,c.route==="fixed",+b.rough>1?+b.rough:0,w);
       var ta=hm(a.depart||a.arrive),tb=hm(b.arrive);if(ta!=null&&tb!=null&&m1+m2>0){if(tb<ta)tb+=1440;c.arrive=fmt(ta+(tb-ta)*m1/(m1+m2));}
       c.up=Math.round(c1.up);c.dn=Math.round(c1.dn);if(a.up!=null||b.up!=null){b.up=Math.round(c2.up);b.dn=Math.round(c2.dn);}
-      if(META){if(!META.extra)META.extra={};var pa={};for(var qa in (META.extra.plan||{}))pa[qa]=META.extra.plan[qa];pa.ele="meteo";delete pa.eleSig;META.extra.plan=pa;}
+      if(META&&!x.e1){if(!META.extra)META.extra={};var pa={};for(var qa in (META.extra.plan||{}))pa[qa]=META.extra.plan[qa];pa.ele="meteo";delete pa.eleSig;META.extra.plan=pa;}
       if(c._auto&&c.name===c._auto){var e=e1[e1.length-1],v=e1.slice(-4,-1).concat(e2.slice(1,4));
         var top=v.length>=2&&v.every(function(z){return e>=z-2;})&&v.some(function(z){return e-z>=8;}),low=v.length>=2&&v.every(function(z){return e<=z+2;})&&v.some(function(z){return z-e>=8;});
         c.name=(top?"무명봉":low?"안부":c._auto)+" ("+Math.round(e)+"m)";if(top)c.peak=true;}
@@ -4456,9 +4484,19 @@ function chkPanel(p){if(!META)return;var pub;try{pub=toPublic();}catch(e){return
   if(r.ok.length)box.appendChild(h("div",{cls:"chki ok"},[h("span",{cls:"chkic",text:"✓"}),h("span",{cls:"chkt",text:r.ok.join(" · ")})]));
   p.appendChild(box);}
 // 제안 3: 성긴 구간에 지점 넣기 — 지도에서 지점 추가와 같은 acInsert(이름: OSM 이름 → 고도로 무명봉·안부, 시각은 그 구간을 고도로 나눔)
-function chkAdd(x){if(!x||x.lat==null)return;var u0=undoS.length,P=AC_POI.list||[],f=nwFind([x.lat,x.lon],60,P);
-  var nc=acInsert(f&&f.src!=="cat"?{src:"osm",n:f.n,k:f.k,peak:f.peak,ele:f.ele,lat:f.lat,lon:f.lon}:{src:"map",lat:x.lat,lon:x.lon});if(!nc)return;
-  if(undoS.length>u0+1)undoS.splice(u0+1);sel={t:"cp",i:CP.indexOf(nc)};drawAll();renderPanels();acTimes([nc]);toast("'"+nc.name+"' 넣음 · 되돌리기 Ctrl+Z",3500);}
+// 2026-12-30: 안내가 가리킨 구간(x.i-1)의 x.km 자리에만 넣음 — 왕복 코스에서 가까운 복귀 길에 들어가 안내가 남고 또 넣어지던 것. 앞뒤 지점 50m 안이면 넣지 않음
+// 반대편에 이미 지점이 있으면 그 이름을 쓰고(나중에 지나는 쪽에 '(복귀)'), 없으면 반대편에도 넣을지 물어봄
+function chkAdd(x){if(!x||x.lat==null||!SEG[x.i-1])return;var u0=undoS.length,at={seg:x.i-1,km:x.km,gap:0.05},P=AC_POI.list||[],
+    ot=CP.filter(function(c){return c.lat!=null&&Math.abs(c.km-x.km)>0.1&&hav([c.lat,c.lon],[x.lat,x.lon])<=40;})[0]||null,f=ot?null:nwFind([x.lat,x.lon],60,P),t=f&&f.src==="cat"&&CAT.targets[f.tid],p;
+  if(ot)p={src:"map",n:x.km>ot.km?acBase(ot.name)+" (복귀)":acBase(ot.name),lat:x.lat,lon:x.lon,peak:ot.peak,note:ot.note,rad:ot.radiusKm,cll:[ot.lat,ot.lon]};
+  else if(t&&!acHasCp(t))p={src:"cat",tid:f.tid,n:tgtName(t),peak:true,lat:t.lat,lon:t.lon};
+  else if(f&&f.src!=="cat")p={src:"osm",n:f.n,k:f.k,peak:f.peak,ele:f.ele,lat:f.lat,lon:f.lon};
+  else p={src:"map",lat:x.lat,lon:x.lon};
+  var nc=acInsert(Object.assign(p,at));if(!nc)return;if(ot&&nc.km<ot.km&&!/\(복귀\)$/.test(ot.name))ot.name+=" (복귀)";
+  if(undoS.length>u0+1)undoS.splice(u0+1);sel={t:"cp",i:CP.indexOf(nc)};drawAll();renderPanels();
+  acTimes([nc]).then(function(){if(CP.indexOf(nc)<0)return;var tw=ot?null:acTwin(nc),b=acBase(nc.name);
+    if(tw&&confirm("이 길은 "+tw.km.toFixed(2)+"km에서 다시 지나요.\n반대편에도 '"+(tw.km>nc.km?b+" (복귀)":b)+"' 지점을 넣을까요?")){u0=undoS.length;var n2=acPair(nc,tw);if(n2){if(undoS.length>u0+1)undoS.splice(u0+1);sel={t:"cp",i:CP.indexOf(nc)};drawAll();renderPanels();acTimes([n2]);toast("'"+nc.name+"'·'"+n2.name+"' 넣음 · 되돌리기 Ctrl+Z",4000);return;}}
+    toast("'"+nc.name+"' 넣음 · 되돌리기 Ctrl+Z",3500);});}
 // 저장·올리기 뒤 알림(막지는 않음)
 function chkToast(){var r=chkRun();if(r&&r.bad)setTimeout(function(){toast("코스 점검: 고칠 곳 "+r.bad+"개 · 코스 탭에서 보기 (K)",5000);},1800);}
 var crsGroupE=hpGroup,shortE=hpShort,famsE=hpFamilies,famTitleE=hpFamTitle;
@@ -4865,6 +4903,10 @@ var HELP=[
   ["지점 삭제","Delete","지도나 지점 탭에서 고른 지점을 지워요 (출발·도착은 안 지워짐)","지점 정리할 때"],
   ["되돌리기","Ctrl+Z","방금 한 편집을 취소 (다시 하기 Ctrl+Y)","실수했을 때"],
   ["이동 모드로","Esc","추가·삭제·범위 삭제 모드를 끝내고 이동 모드로","모드를 빠져나올 때"]]},
+ {t:"왕복 코스에 지점 넣기",d:"가는 길과 복귀 길이 겹치는 곳은 어느 쪽에 넣을지 이렇게 정해요.",h:["하는 일","어느 쪽에 들어가나"],rows:[
+  ["코스 점검 '넣기'","안내에 나온 구간의 그 자리. 반대편에도 '(복귀)' 지점을 넣을지 물어봐요. 앞뒤 지점 50m 안이면 넣지 않아요"],
+  ["지도에서 지점 추가","지도에서 구간을 먼저 고르고 켜면 그 구간, 안 고르면 가는 길 먼저(이미 지점이 있으면 복귀 길)"],
+  ["↔ 반대편(복귀)에도 넣기 (B)","방금 넣은 지점의 짝을 다시 지나는 자리에 넣어요. 나중에 지나는 쪽 이름 뒤에 '(복귀)'가 붙어요"]]},
  {t:"코스 비교 (이번 주에 어디로 갈까)",d:"저장소 탭 코스 줄의 '비교'로 6개까지 담고 '비교표 보기'(C)를 누르면 나란히 보여요. 담은 코스는 이 브라우저에 기억돼요.",
   h:["할 일","방법"],rows:[
   ["담기·빼기","코스 줄의 '비교', 지금 연 코스는 Shift+C"],
@@ -4916,7 +4958,7 @@ var TABS=["course","cps","segs","recs","gpx","repo"],TABN=["코스","지점","�
 var KEYS=[
  {k:"Ctrl+O",g:"파일",l:"파일 열기",b:"#openB"},{k:"Ctrl+S",g:"파일",l:"파일로 저장",b:"#saveB"},{k:"Ctrl+Shift+S",g:"파일",l:"앱에 올리기",b:"#upB"},{k:"N",g:"파일",l:"＋ 새 산행",b:"#newB"}
 ].concat(TABS.map(function(t,i){return {k:"Alt+"+(i+1),g:"탭",l:TABN[i]+" 탭",b:'#tabs button[data-t="'+t+'"]'};})).concat([
- {k:"A",g:"지점",l:"지도에서 지점 추가 (Esc·완료까지 계속)",b:"=＋ 지도에서 지점 추가"},{k:"Shift+A",g:"지점",l:"인증 지점 모두 넣기",b:"^◆ 인증 지점 모두 넣기"},
+ {k:"A",g:"지점",l:"지도에서 지점 추가 (Esc·완료까지 계속)",b:"=＋ 지도에서 지점 추가"},{k:"Shift+A",g:"지점",l:"인증 지점 모두 넣기",b:"^◆ 인증 지점 모두 넣기"},{k:"B",g:"지점",m:"addcp",l:"방금 넣은 지점을 반대편(복귀)에도 넣기",fn:acAddTwin},
  {k:"[",g:"지점",l:"이전 지점 고르기",fn:function(){keyStep(-1);}},{k:"]",g:"지점",l:"다음 지점 고르기",fn:function(){keyStep(1);}},
  {k:"Delete",g:"지점",l:"고른 지점 삭제 (출발·도착 제외)",b:"=지점 삭제",fn:function(){if(sel.t!=="cp"||!CP[sel.i])return keyNo("지점을 먼저 고르세요");var dn=CP[sel.i].name,dl=CP.length;delCp(sel.i);if(CP.length<dl)toast("'"+dn+"' 지점을 지웠어요 · Ctrl+Z 로 되돌리기");}},
  {k:"1~4",g:"경로",l:"점 편집: 이동·추가·삭제·범위 삭제 (구간·지점을 고른 뒤)",info:1},
